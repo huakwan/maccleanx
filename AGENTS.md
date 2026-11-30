@@ -1,0 +1,95 @@
+# AGENTS.md
+
+Guidance for coding agents working in the **MacCleanX** repository.
+
+## Overview
+
+MacCleanX is a native macOS 14+ application built with SwiftUI and AppKit and zero external dependencies. Builds are driven directly by `swiftc` via `build_app.sh` and `Makefile`, while `Package.swift` provides SwiftPM/editor support.
+
+## Coding Principles (`ub-mode`)
+
+Follow the principles in `.agents/skills/ub-mode/SKILL.md` for every code change in this project:
+
+1. **First Make it Work**
+   - Keep one decision in one place and ship the smallest edit that solves the problem.
+   - Design data shapes and types so illegal states are impossible; validate external data at boundaries, keep business logic pure, and never share mutable state across concurrent writers.
+   - Subtract complexity before adding code; redesign from first principles instead of bolting new behavior onto a mismatched design.
+   - Follow TDD when practical: write a failing behavior test first, see it fail for the expected reason, then make the smallest change to pass.
+
+2. **Then Make it Right**
+   - Reproduce bugs and fix root causes—never hide crashes behind defensive guards.
+   - Sequence work into small, verifiable units and check each before moving on.
+   - Test user-visible behavior, not implementation details; eliminate duplication, split complex functions, and refactor only with behavior pinned by tests.
+
+3. **Follow Practice**
+   - Keep a concise log of actions and reasons, and report it upon completion.
+   - Keep commits small, ordered, and explicit (why, what changed, how verified), and clean up temporary artifacts/worktrees safely.
+
+## Build, Run & Test Commands
+
+| Command | Purpose |
+| :--- | :--- |
+| `make build` | Builds optimized `build/MacCleanX.app` (`com.huakwan.maccleanx`). |
+| `make run` | Builds and launches `build/MacCleanX.app`. |
+| `make dev` | Builds or reuses `build/MacCleanXDev.app` (`com.huakwan.maccleanx.dev`) with Swift Hot Reload. |
+| `make test` | Compiles `src/models/*.swift`, `src/services/*.swift`, and `tests/*.swift` into `build/test_runner` and runs the standalone `@main` test suite using temporary fixtures. |
+
+After making code changes, run `make test` and `make build` to verify both the test suite and app bundle compilation.
+
+## Architecture & Directory Layout
+
+```text
+maccleanx/
+├── .agents/skills/ub-mode/SKILL.md # Uncle Bob coding & refactoring principles
+├── Makefile                  # build, run, dev, test targets
+├── Package.swift             # SwiftPM manifest (macOS 14+, target path: src)
+├── VERSION                   # App short version string
+├── build_app.sh              # swiftc build, Info.plist generation, ad-hoc codesign
+├── src/
+│   ├── app/
+│   │   ├── MacCleanXApp.swift      # @main entry point, window setup, Full Disk Access prompt
+│   │   ├── AppState.swift          # @MainActor observable state, scan/removal orchestration
+│   │   ├── HotReloadController.swift # Dev-only file watcher & dylib compiler/loader
+│   │   └── ReloadableContent.swift   # Dev-only root view factory (@_cdecl bridge)
+│   ├── models/
+│   │   ├── InstalledApplication.swift # Sendable models (InstalledApplication, ChromeProfile, RelatedFile, RemovalPlan)
+│   │   └── ApplicationSelection.swift # Per-app / per-file selection coverage state
+│   ├── services/
+│   │   ├── ApplicationInventory.swift   # App bundle scanning, FileIdentity, size measurement
+│   │   ├── RelatedFileDiscovery.swift   # Library, cache, Hex.app, and Chrome profile discovery
+│   │   ├── ApplicationUninstaller.swift # Pre-flight validation, quitting, trashing, RemovalReport
+│   │   └── RunningApplications.swift    # Running app/helper detection, quit & Quick Look .appex termination
+│   └── views/
+│       ├── main/MainSplitView.swift     # Split layout and AppPalette
+│       └── uninstaller/                 # App list, details, progress, checkboxes, confirmation/report views
+└── tests/
+    └── ApplicationUninstallerTests.swift # Standalone @main fixture-based test runner
+```
+
+## Key Invariants & Pitfalls
+
+1. **Test Compilation Boundary**
+   - `make test` compiles only `src/models/*.swift`, `src/services/*.swift`, and `tests/*.swift` (without `src/app/` or `src/views/`).
+   - Never import or reference types from `src/app/` or `src/views/` inside `src/models/` or `src/services/`.
+
+2. **Hot Reload Host Boundary**
+   - `build_app.sh` and `HotReloadController.swift` must keep the exact same host file list for `MacCleanXDevHostDigest`:
+     `src/app/MacCleanXApp.swift`, `src/app/HotReloadController.swift`, `src/app/ReloadableContent.swift`, `build_app.sh`, `Makefile`, `VERSION`.
+   - Reloadable dylib builds (`-D MACCLEANX_RELOAD_LIBRARY`) must exclude `src/app/MacCleanXApp.swift` and `src/app/HotReloadController.swift` (which remain in the host binary).
+   - Changing any host file requires quitting `MacCleanXDev` and re-running `make dev`. Rebuilding the Dev host replaces its ad-hoc signature, which can require re-granting Full Disk Access.
+
+3. **Deletion Safety & TOCTOU Checks**
+   - Always move items to Trash (`FileManager.default.trashItem`), never permanently delete user data.
+   - Re-verify `FileIdentity` (`device`, `inode`, `creationDate`) and `URL.hasUnredirectedPath` (reject symlinks/path redirections) immediately before trashing.
+   - Protect MacCleanX itself (`com.huakwan.maccleanx`, `com.huakwan.maccleanx.dev`) and Apple system apps (except standalone `com.apple.IconComposer`).
+   - Keep workspaces, user documents, shared app-group containers, and system-wide service files outside discovery.
+   - Preserve special exclusions such as `anomaly.hex` (Hex.app uses `~/Library/Application Support/hex` and `~/.config/hex`; never include Elixir's `~/.hex`).
+   - Files with `readStatus != .complete` (e.g., `.permissionDenied` / `.incomplete`) must remain unselectable (`canSelect == false`).
+   - Keep shared related files when multiple copies of an app bundle exist. Before moving files, verify no copy is running or running from an unresolved/AppTranslocation path, and quit running main apps and declared helpers (including Quick Look `.appex` extensions). Abort and report if any stay open.
+
+4. **Concurrency**
+   - `AppState` is `@MainActor`. Execute filesystem scanning and removal off the main actor via `Task.detached(priority: .userInitiated)` using `Sendable` models and services.
+
+5. **Testing Conventions**
+   - Add fixture-based tests to `tests/ApplicationUninstallerTests.swift` for discovery, selection, and safety rules.
+   - Use dependency-injected closures on `ApplicationUninstaller` (`moveToTrash`, `isRunning`, `requestQuit`, `isRelatedDataInUse`, `hasUnresolvedCopy`) rather than mutating real user directories or live processes.

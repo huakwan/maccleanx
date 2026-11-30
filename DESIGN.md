@@ -1,0 +1,196 @@
+# DESIGN.md
+
+Design system and UI specification for **MacCleanX**, derived directly from the current SwiftUI and AppKit implementation.
+
+## 1. Design Direction
+
+MacCleanX uses a native macOS 14+ dark-mode **ocean-blue** visual language (`preferredColorScheme(.dark)`) with a hidden title bar and translucent white/black surfaces layered over deep cobalt-to-cerulean gradients.
+
+- **Mood & Hierarchy**: High-contrast white primary typography and soft ice-blue secondary text (`AppPalette.secondary`) over deep blue gradients, keeping focus on the master-detail workspace and the signature circular primary action button.
+- **Native Integration**: Uses system SF Symbols, real app icons via `NSWorkspace.shared.icon(forFile:)`, standard macOS sheets/alerts, Finder reveal links, and native accessibility traits.
+
+---
+
+## 2. Window & Layout Architecture
+
+### Window Configuration (`MacCleanXApp.swift`)
+
+- **Scene**: Single `Window("MacCleanX", id: "main")`
+- **Initial & Minimum Size**: `1150 × 736 pt` (`window.minSize` locked to `1150 × 736`, frame autosave disabled)
+- **Resizability**: `.windowResizability(.contentMinSize)`
+- **Chrome**: `.windowStyle(.hiddenTitleBar)` with content extending into the top safe area (`.ignoresSafeArea(.container, edges: .top)`)
+
+### Split Workspace (`MainSplitView.swift` & `UninstallerView.swift`)
+
+- **Sidebar**: Fixed `190 pt` width, `14 pt` horizontal padding, `44 pt` top padding (to clear traffic-light window controls), `20 pt` bottom padding.
+- **Main Pane**: Flexible width (`maxWidth: .infinity, maxHeight: .infinity`) with outer workspace padding (`horizontal: 26 pt`, `top: 33 pt`, `bottom: 22 pt`) and `VStack(spacing: 20)`.
+- **Master-Detail Split**: `HStack(alignment: .top, spacing: 16)`:
+  - **Application List**: `minWidth: 230 pt`, flexible fill, `LazyVStack(spacing: 6)`
+  - **Details Panel**: `minWidth: 310 pt`, flexible fill, `AppPalette.surface` fill, `RoundedRectangle(cornerRadius: 16)` with `1 pt` `AppPalette.border` stroke
+
+```text
++-------------------+-------------------------------------------------------------+
+|  MacCleanX        |  [Icon]  42 apps                         [Search] Sort [↻]  |
+|                   |          18.4 GB including related files                    |
+|  [■] Applications +-------------------------------------------------------------+
+|                   |  +-----------------------+  +----------------------------+  |
+|                   |  | [ ] App A     1.2 GB  |  | [App Icon] App A           |  |
+|                   |  | [x] App B     840 MB  |  |            Version 1.2.0   |  |
+|                   |  | [-] App C   ≥ 310 MB  |  |                            |  |
+|                   |  |                       |  | App size / Related / Total |  |
+|                   |  |                       |  | Bundle ID / Location       |  |
+|                   |  |                       |  | Browser Profiles (Chrome)  |  |
+|                   |  |                       |  | Related files (N)          |  |
+|                   |  +-----------------------+  +----------------------------+  |
+|                   |                                                             |
+|                   |                        (( Uninstall ))                      |
+|                   |                   1 app · 4 related files to Trash          |
++-------------------+-------------------------------------------------------------+
+```
+
+---
+
+## 3. Color System & Gradients (`AppPalette`)
+
+### Color Tokens
+
+| Token | SwiftUI Value | Approximate Hex / Alpha | Usage |
+| :--- | :--- | :--- | :--- |
+| `backgroundStart` | `rgb(4/255, 37/255, 91/255)` | `#04255B` | Main workspace gradient top-leading stop |
+| `backgroundEnd` | `rgb(0, 105/255, 200/255)` | `#0069C8` | Main workspace gradient bottom-trailing & dialog end stop |
+| `backgroundGlow` | `rgb(0, 111/255, 206/255)` @ `0.38` | `#006FCE` @ `38%` | Top-right radial ambient glow (`UnitPoint(0.94, 0.08)`, radius `0–420`) |
+| `sidebarTop` | `rgb(4/255, 21/255, 57/255)` | `#041539` | Sidebar vertical gradient top & dialog start stop |
+| `sidebarBottom` | `rgb(3/255, 55/255, 107/255)` | `#03376B` | Sidebar vertical gradient bottom & dialog mid stop |
+| `accent` | `rgb(0.48, 0.78, 1.0)` | `#7AC7FF` | App tint, focused row stroke, CTA/progress top stop |
+| `secondary` | `rgb(0.72, 0.81, 0.94)` | `#B8CFF0` | Subtitles, metadata labels, path captions, footer summary |
+| `surface` | `.white.opacity(0.055)` | `#FFFFFF` @ `5.5%` | Details panel, unselected app rows, detail sub-cards, dialog box |
+| `selected` | `.white.opacity(0.18)` | `#FFFFFF` @ `18%` | Active sidebar item, focused app row, secondary dialog button |
+| `border` | `.white.opacity(0.10)` | `#FFFFFF` @ `10%` | Details container stroke, dividers |
+| `control` | `.black.opacity(0.19)` | `#000000` @ `19%` | Search input background |
+
+### Gradients & Semantic Colors
+
+- **Main Background**: `LinearGradient(backgroundStart → backgroundEnd)` from `.topLeading` to `.bottomTrailing`, overlaid with the `backgroundGlow` `RadialGradient`.
+- **Sidebar Background**: `LinearGradient(sidebarTop → sidebarBottom)` from `.top` to `.bottom`.
+- **Removal Dialog Background**: 3-stop `LinearGradient(sidebarTop → sidebarBottom → backgroundEnd)` from `.topLeading` to `.bottomTrailing`.
+- **Icon & Primary Action Badges**: `.blue.gradient` (sidebar icon, header icon, confirmation/success dialog icon, prominent dialog buttons) and `LinearGradient([AppPalette.accent, .blue])` (circular `Uninstall` CTA and progress emblem).
+- **Status Accents**: `.blue` for normal/success dialogs; `.orange` for warning/failure dialogs and `exclamationmark.circle` rows.
+
+---
+
+## 4. Typography & Data Formatting
+
+MacCleanX relies on the system **SF Pro** font stack with tabular numerals for file sizes.
+
+| Role | Font / Style | Usage |
+| :--- | :--- | :--- |
+| Progress Title | `.system(size: 26, weight: .semibold)` | Scanning and moving-to-Trash screens |
+| Header Count | `.system(size: 25, weight: .semibold)` | `"\(count) apps"` in workspace header |
+| Section / Detail Title | `.title2.weight(.semibold)` | App name in details panel; dialog titles |
+| Brand Title | `.system(size: 20, weight: .semibold)` | `"MacCleanX"` in sidebar |
+| Primary Circular CTA | `.system(size: 16, weight: .semibold)` | `"Uninstall"` / `"Trash Files"` |
+| Subsection Heading | `.headline` | `"Browser Profiles"`, `"Related files (N)"` |
+| Progress Subtitle | `.system(size: 14)` | Explanatory message beneath progress title |
+| Controls & Nav | `.system(size: 13, weight: .medium / .semibold)` | Header search/sort/refresh (medium); sidebar nav & dialog buttons (semibold) |
+| Metadata & Rows | `.caption`, `.callout` | Row versions, grid metadata, profile cards, dialog summaries |
+| File Sizes | `.caption.monospacedDigit()` | Right-aligned bundle, profile, and related-file sizes |
+
+- **Size Formatting**: Uses `ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)`.
+- **Incomplete Scan Indicator**: App rows prefix `"≥ "` when `app.hasIncompleteRelatedSizes` is `true`; detail grid labels switch to `"Related files scanned"` / `"Total scanned"`.
+
+---
+
+## 5. Components & UI States
+
+### Sidebar (`MainSplitView.swift`)
+
+- Vertical stack (`spacing: 23`) with `"MacCleanX"` header and the `"Applications"` item (`shippingbox` icon inside a `26 × 26` `.blue.gradient` `RoundedRectangle(cornerRadius: 8)` badge).
+- Active row uses `8 pt` padding, `AppPalette.selected` fill, and `RoundedRectangle(cornerRadius: 11)`.
+
+### Workspace Header (`UninstallerView.swift`)
+
+- **Left Summary**: `44 × 44` `shippingbox.fill` icon (`19 pt medium`) on `.blue.gradient` (`cornerRadius: 12`), paired with app count and total estimated size.
+- **Right Controls (`spacing: 8`)**:
+  - **Search Field**: `30 pt` height, `130–180 pt` width, `RoundedRectangle(cornerRadius: 7)`, `10 pt` horizontal padding, `AppPalette.control` fill, borderless, placeholder in `AppPalette.secondary.opacity(0.55)`.
+  - **Sort Pills (`HeaderPillStyle`)**: `"Sort"` label + `"Name"` and `"Size"` `26 pt`-high `Capsule` buttons (`11 pt` horizontal padding; active white fill `0.26`, inactive `0.08`, `+0.14` on press).
+  - **Refresh Button**: `Label("Refresh", systemImage: "arrow.clockwise")` using `HeaderPillStyle(fill: 0.15)`; disabled with `0.72` opacity while busy.
+
+### Application List & Rows (`UninstallerView.swift`, `SelectionCheckbox.swift`)
+
+- **Empty / No Match States**: `ContentUnavailableView` with `"No Applications Found"` (`shippingbox`) or `"No Matches"` (`magnifyingglass`).
+- **App Row**: `minHeight: 52`, `RoundedRectangle(cornerRadius: 10)`.
+  - **Unfocused**: `AppPalette.surface` fill, clear border.
+  - **Focused**: `AppPalette.selected` fill, `AppPalette.accent.opacity(0.34)` border.
+- **Row Anatomy**:
+  - `SelectionCheckbox` (`14 × 14`, `cornerRadius: 4`, `.white.opacity(0.16)` fill, `11 pt semibold` `minus` or `checkmark`, `0.45` opacity when disabled) inside a `24 × 32` hit target.
+  - `ApplicationIcon` (`32 × 32`, falls back to `app.dashed` at `0.7×` size while loading).
+  - App name (`.medium`, 1 line) + optional version (`.caption`, `AppPalette.secondary`) + right-aligned monospaced size.
+
+### Application Details Panel (`ApplicationDetails.swift`)
+
+- Scrollable container (`16 pt` inner padding, hidden scroll indicators, `spacing: 14`).
+- **App Header**: `56 × 56` `ApplicationIcon`, `.title2` semibold name, optional `"Version …"` subtitle.
+- **Metadata `Grid`**: Two-column `.caption` grid (`horizontalSpacing: 12`, `verticalSpacing: 8`) showing App size, Related files, Total found (`.semibold`), selectable Bundle ID, and underlined Location button (opens Finder selection).
+- **Browser Profiles** *(shown when `chromeProfiles` is non-empty)*:
+  - Cards (`8 pt` padding, `AppPalette.surface`, `cornerRadius: 6`) with `person.crop.circle` icon, profile display name, folder name, size (or `"Access required"` / `"Scan incomplete"`), and a `.bordered` `trash` button (disabled if browser is running or profile unreadable).
+- **Related Files**:
+  - Sorted alphabetically by `kind.rawValue`, then `url.path`.
+  - Toggle cards (`7 pt` padding, `AppPalette.surface`, `cornerRadius: 6`) using `SelectionCheckboxStyle`.
+  - Shows kind (`"All browser data"` for `.browserProfile`), middle-truncated tilde path, and size (`"Access required"` for `.permissionDenied`, `"Scan incomplete"` for `.incomplete`, disabling the toggle).
+  - Context menu on each card: `"Show in Finder"`.
+
+### Circular Primary Action Footer (`UninstallerView.swift`)
+
+- **Button (`UninstallButtonStyle`)**:
+  - Inner circle: `94 × 94`, `LinearGradient([AppPalette.accent, .blue])` when enabled; `[.white.opacity(0.18), .white.opacity(0.10)]` when disabled.
+  - Outer frame: `112 × 112` with `2 pt` ring stroke (`.white.opacity(0.32)` enabled, `0.13` disabled).
+  - Press state scales down to `0.96`.
+  - Label adapts dynamically: `"Trash Files"` when only related files are selected, `"Uninstall"` otherwise.
+- **Summary Caption**: Single-line `.caption` in `AppPalette.secondary` (`"Select apps or related files to move to Trash"` or `"<N> apps · <M> related files · <Size> to Trash"`).
+
+### Progress Screen (`ApplicationProgressView.swift`)
+
+- Centered `224 × 224` emblem over workspace background:
+  - Ambient `RadialGradient` (`AppPalette.accent.opacity(0.32)` → `.clear`, radius `30–112`)
+  - `162 × 162` base track (`2 pt` `.white.opacity(0.20)`)
+  - `160 × 160` rotating arc (`trim(0...0.26)`, `5 pt` round stroke `.white.opacity(0.93)`, `1.8s` period via `TimelineView`)
+  - `134 × 134` center gradient circle (`[AppPalette.accent, .blue]`, `1 pt` `.white.opacity(0.28)` border) with `59 pt` `shippingbox` (scanning) or `trash` (removing) symbol.
+
+### Dialogs, Alerts & Dev Status (`RemovalViews.swift`, `MacCleanXApp.swift`)
+
+- **Removal Sheets (`RemovalDialog`)**: `485 pt` wide, `24 pt` padding, `48 × 48` `RoundedRectangle(cornerRadius: 13)` icon badge, scrollable detail well (`RemovalDialogDetails`, `maxHeight: 180`, `12 pt` padding, `AppPalette.surface`, `cornerRadius: 12`), and capsule action buttons (`RemovalDialogButtonStyle`, `minHeight: 32`, `18 pt` horizontal padding).
+  - `ProfileRemovalConfirmation`: `"Move profile files to Trash?"` with `Cancel` and destructive `Move to Trash`.
+  - `RemovalResultView`: `"Moved to Trash"` (checkmark/trash on `.blue`) or `"Removal Results"` (exclamation mark on `.orange` with selectable failure lines) and `Done`.
+- **Full Disk Access Alert**: Native macOS `.alert` on first launch (and reachable anytime via **Full Disk Access…** in the app menu).
+- **Dev Hot Reload Overlay (`#if MACCLEANX_DEV`)**: Bottom-trailing `.caption` `Capsule` with `.regularMaterial` background, `10 × 5 pt` padding, `12 pt` outer margin, non-interactive (`.allowsHitTesting(false)`).
+
+---
+
+## 6. Interaction, Keyboard & Accessibility
+
+- **Keyboard Shortcuts**:
+  - `⌘R`: Refresh application inventory (disabled while scanning or removing).
+  - `←` / `→` on Sort controls: Switches between `Name` and `Size` and updates focus.
+  - `Esc` / `Return`: Bound to `.cancelAction` and `.defaultAction` in removal sheets.
+- **Accessibility**:
+  - Decorative icons and background tracks are marked `.accessibilityHidden(true)`.
+  - `SelectionCheckboxStyle` exposes native macOS checkbox semantics via `.accessibilityRepresentation { Toggle(configuration).toggleStyle(.checkbox) }`.
+  - App-level checkboxes report `"Unselected"`, `"Related files selected"`, or `"App selected"` with action hints; sort pills and focused app rows expose `.isSelected`.
+  - `ApplicationProgressView` pauses arc rotation at `-90°` when `accessibilityReduceMotion` is enabled.
+- **Busy & Safety Locking**:
+  - Both the list and details pane are `.disabled(state.isBusy)` during scans and removals.
+  - Files with `readStatus != .complete` cannot be toggled; running browsers disable individual profile trash buttons.
+
+---
+
+## 7. View File Map
+
+| File | Responsibility |
+| :--- | :--- |
+| [MacCleanXApp.swift](src/app/MacCleanXApp.swift) | Window sizing (`1150 × 736`), dark color scheme, hidden title bar, Full Disk Access prompt, Dev status pill |
+| [MainSplitView.swift](src/views/main/MainSplitView.swift) | `AppPalette` color tokens, `190 pt` sidebar, gradient background |
+| [UninstallerView.swift](src/views/uninstaller/UninstallerView.swift) | Header controls, search/sort, app list rows, `UninstallButtonStyle`, `HeaderPillStyle`, `ApplicationIcon` |
+| [ApplicationDetails.swift](src/views/uninstaller/ApplicationDetails.swift) | App metadata grid, Finder reveal, Chrome profile cards, sorted related-file toggles |
+| [SelectionCheckbox.swift](src/views/uninstaller/SelectionCheckbox.swift) | Tri-state checkbox (`unchecked`/`mixed`/`checked`) and accessible `ToggleStyle` |
+| [ApplicationProgressView.swift](src/views/uninstaller/ApplicationProgressView.swift) | Animated circular progress indicator for scan and Trash operations |
+| [RemovalViews.swift](src/views/uninstaller/RemovalViews.swift) | `RemovalDialog`, `ProfileRemovalConfirmation`, `RemovalResultView`, capsule button styles |
