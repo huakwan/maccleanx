@@ -89,8 +89,26 @@ $dev_plist
 </plist>
 PLIST
 
-codesign --force --sign - "$bundle"
-echo "Built $bundle"
+sign_identity="-"
+if [[ "${ADHOC:-0}" != "1" ]]; then
+    if [[ -n "${MACCLEANX_SIGN_IDENTITY:-}" ]]; then
+        sign_identity="$MACCLEANX_SIGN_IDENTITY"
+    else
+        identities="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+        if print -r -- "$identities" | grep -q '"MacCleanX Local Signing"'; then
+            sign_identity="MacCleanX Local Signing"
+        elif print -r -- "$identities" | grep -q '"Huakwan Dev Signing"'; then
+            sign_identity="Huakwan Dev Signing"
+        fi
+    fi
+fi
+
+codesign --force --sign "$sign_identity" "$bundle"
+if [[ "$sign_identity" == "-" ]]; then
+    echo "Built $bundle (ad-hoc signed; run scripts/setup-signing.sh once so Full Disk Access persists across rebuilds)"
+else
+    echo "Signed $bundle with '$sign_identity' (Full Disk Access persists across rebuilds)"
+fi
 if [[ "${1:-}" == "--run" ]]; then
     open "$bundle"
 fi
