@@ -233,7 +233,7 @@ struct ApplicationInventory: Sendable {
         return true
     }
 
-    private func measureSize(_ root: URL) -> (bytes: Int64, status: RelatedFile.ReadStatus) {
+    func measureSize(_ root: URL) -> (bytes: Int64, status: RelatedFile.ReadStatus) {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
         var status = RelatedFile.ReadStatus.complete
 

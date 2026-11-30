@@ -50,6 +50,7 @@ struct ApplicationUninstallerTests {
         try OrphanedFilesTests.runAll()
         try await HomebrewTests.runAll()
         try await AppUpdateTests.runAll()
+        try await AppSlimmerTests.runAll()
     }
 
     func testListsStandaloneIconComposer() throws {

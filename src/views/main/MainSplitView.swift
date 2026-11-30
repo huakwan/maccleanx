@@ -78,6 +78,17 @@ struct SectionTheme: Equatable {
         accentDeep: Color(red: 186.0 / 255, green: 40.0 / 255, blue: 112.0 / 255),
         secondary: Color(red: 0.96, green: 0.80, blue: 0.88)
     )
+
+    static let appSlimmer = SectionTheme(
+        backgroundStart: Color(red: 52.0 / 255, green: 24.0 / 255, blue: 26.0 / 255),
+        backgroundEnd: Color(red: 138.0 / 255, green: 62.0 / 255, blue: 62.0 / 255),
+        backgroundGlow: Color(red: 224.0 / 255, green: 122.0 / 255, blue: 118.0 / 255),
+        sidebarTop: Color(red: 36.0 / 255, green: 16.0 / 255, blue: 18.0 / 255),
+        sidebarBottom: Color(red: 84.0 / 255, green: 38.0 / 255, blue: 40.0 / 255),
+        accent: Color(red: 244.0 / 255, green: 146.0 / 255, blue: 138.0 / 255),
+        accentDeep: Color(red: 178.0 / 255, green: 84.0 / 255, blue: 78.0 / 255),
+        secondary: Color(red: 0.95, green: 0.85, blue: 0.84)
+    )
 }
 
 extension SidebarSection {
@@ -86,6 +97,7 @@ extension SidebarSection {
         case .systemJunk: .systemJunk
         case .orphanedFiles: .orphanedFiles
         case .applications: .applications
+        case .appSlimmer: .appSlimmer
         case .appUpdates: .appUpdates
         case .homebrew: .homebrew
         }
@@ -112,6 +124,12 @@ struct MainSplitView: View {
                         .task {
                             guard !state.hasScanned else { return }
                             await state.refresh()
+                        }
+                case .appSlimmer:
+                    AppSlimmerView(state: state)
+                        .task {
+                            guard !state.hasScannedSlimmer else { return }
+                            await state.scanSlimmableApps()
                         }
                 case .appUpdates:
                     AppUpdatesView(state: state)

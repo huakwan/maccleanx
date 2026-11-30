@@ -6,6 +6,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case systemJunk
     case orphanedFiles
     case applications
+    case appSlimmer
     case appUpdates
     case homebrew
 
@@ -16,6 +17,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .systemJunk: "System Junk"
         case .orphanedFiles: "Orphaned Files"
         case .applications: "Applications"
+        case .appSlimmer: "App Slimmer"
         case .appUpdates: "App Updates"
         case .homebrew: "Homebrew"
         }
@@ -26,6 +28,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .systemJunk: "sparkles"
         case .orphanedFiles: "folder.badge.questionmark"
         case .applications: "shippingbox"
+        case .appSlimmer: "scissors"
         case .appUpdates: "arrow.down.app"
         case .homebrew: "mug"
         }
@@ -38,6 +41,7 @@ final class AppState: ObservableObject {
     private let storageService = SystemStorageService.current
     private let junkService = SystemJunkService.current
     private let orphanedService = OrphanedFilesService.current
+    private let slimmerService = AppSlimmerService.current
     private let appUpdateService = AppUpdateService.current
     private let homebrewService = HomebrewService.current
 
@@ -74,6 +78,13 @@ final class AppState: ObservableObject {
     @Published private(set) var isRemovingOrphans = false
     @Published var orphanedRemovalConfirmation: OrphanedRemovalPlan?
 
+    @Published private(set) var slimmableApps: [SlimmableApplication] = []
+    @Published private(set) var slimmerStage: AppSlimmerStage = .results
+    @Published private(set) var isScanningSlimmer = false
+    private(set) var hasScannedSlimmer = false
+    @Published private(set) var isSlimmingApps = false
+    @Published var appSlimConfirmation: AppSlimPlan?
+
     @Published var selectedHomebrewTab: HomebrewTab = .maintenance
     @Published private(set) var homebrewStatus: HomebrewStatusSnapshot?
     @Published private(set) var hasLoadedHomebrew = false
@@ -104,6 +115,7 @@ final class AppState: ObservableObject {
     private var appScanTask: Task<[InstalledApplication], Never>?
     private var junkScanTask: Task<[JunkCategory], Never>?
     private var orphanScanTask: Task<[OrphanedFile], Never>?
+    private var slimmerScanTask: Task<[SlimmableApplication], Never>?
     private var appUpdateCheckTask: Task<AppUpdateSummary, Never>?
     private var homebrewLoadTask: Task<HomebrewStatusSnapshot, Never>?
     private var homebrewCleanupPreviewTask: Task<HomebrewCleanupPreview, Never>?
@@ -112,6 +124,7 @@ final class AppState: ObservableObject {
     var isBusy: Bool { isScanning || isRemoving }
     var isJunkBusy: Bool { isScanningJunk || isCleaningJunk }
     var isOrphanBusy: Bool { isScanningOrphans || isRemovingOrphans }
+    var isSlimmerBusy: Bool { isScanningSlimmer || isSlimmingApps }
     var isHomebrewBusy: Bool {
         isLoadingHomebrew
             || isPreviewingHomebrewCleanup
@@ -122,6 +135,9 @@ final class AppState: ObservableObject {
     var activeInProgressMessage: String? {
         if isRemoving {
             return "Uninstalling applications is in progress. Please wait until it finishes before switching sections."
+        }
+        if isSlimmingApps {
+            return "App Slimmer is modifying application binaries. Please wait until it finishes before switching sections."
         }
         if isCleaningJunk {
             return "Cleaning System Junk is in progress. Please wait until it finishes before switching sections."
@@ -163,6 +179,10 @@ final class AppState: ObservableObject {
             orphanScanTask?.cancel()
             orphanScanTask = nil
             isScanningOrphans = false
+        case .appSlimmer:
+            slimmerScanTask?.cancel()
+            slimmerScanTask = nil
+            isScanningSlimmer = false
         case .homebrew:
             homebrewLoadTask?.cancel()
             homebrewLoadTask = nil
@@ -198,6 +218,18 @@ final class AppState: ObservableObject {
 
     var orphanedRemovalPlan: OrphanedRemovalPlan {
         OrphanedRemovalPlan(items: orphanedFiles.filter(\.isSelected))
+    }
+
+    var slimmerTotalSavings: Int64 {
+        slimmableApps.reduce(0) { $0 + $1.estimatedSavings }
+    }
+
+    var selectedSlimmableApps: [SlimmableApplication] {
+        slimmableApps.filter(\.isSelected)
+    }
+
+    var appSlimPlan: AppSlimPlan {
+        AppSlimPlan(apps: selectedSlimmableApps)
     }
 
     var focusedJunkCategory: JunkCategory {
@@ -347,7 +379,7 @@ final class AppState: ObservableObject {
     }
 
     func requestRemoval() {
-        guard !isBusy, !isEmptyingTrash, !isCleaningJunk, report == nil, confirmation == nil else { return }
+        guard !isBusy, !isEmptyingTrash, !isCleaningJunk, !isSlimmingApps, report == nil, confirmation == nil else { return }
         let plan = selection
         guard !plan.items.isEmpty else { return }
         confirmation = plan
@@ -405,7 +437,7 @@ final class AppState: ObservableObject {
     }
 
     func requestCleanSystemJunk() {
-        guard !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans else { return }
+        guard !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans, !isSlimmingApps else { return }
         let plan = junkCleanPlan
         guard !plan.items.isEmpty else { return }
         junkCleanConfirmation = plan
@@ -413,7 +445,7 @@ final class AppState: ObservableObject {
 
     func confirmCleanSystemJunk(_ plan: JunkCleanPlan) async {
         guard junkCleanConfirmation?.id == plan.id,
-              !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans else {
+              !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans, !isSlimmingApps else {
             return
         }
         junkCleanConfirmation = nil
@@ -471,7 +503,7 @@ final class AppState: ObservableObject {
     }
 
     func requestRemoveOrphanedFiles() {
-        guard !isOrphanBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk else { return }
+        guard !isOrphanBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isSlimmingApps else { return }
         let plan = orphanedRemovalPlan
         guard !plan.items.isEmpty else { return }
         orphanedRemovalConfirmation = plan
@@ -479,7 +511,7 @@ final class AppState: ObservableObject {
 
     func confirmRemoveOrphanedFiles(_ plan: OrphanedRemovalPlan) async {
         guard orphanedRemovalConfirmation?.id == plan.id,
-              !isOrphanBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk else {
+              !isOrphanBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isSlimmingApps else {
             return
         }
         orphanedRemovalConfirmation = nil
@@ -498,6 +530,82 @@ final class AppState: ObservableObject {
 
     func dismissOrphanedDone() {
         orphanedStage = .results
+    }
+
+    // MARK: - App Slimmer
+
+    func scanSlimmableApps() async {
+        guard !isSlimmerBusy else { return }
+        appSlimConfirmation = nil
+        isScanningSlimmer = true
+
+        let runningBundleIDs = Set(
+            NSWorkspace.shared.runningApplications
+                .filter { !$0.isTerminated }
+                .compactMap { $0.bundleIdentifier?.lowercased() }
+        )
+        let slimmerService = self.slimmerService
+        let task = Task.detached(priority: .userInitiated) {
+            slimmerService.scan(runningBundleIDs: runningBundleIDs)
+        }
+        slimmerScanTask = task
+        let scanned = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled, slimmerScanTask != nil else {
+            return
+        }
+        slimmerScanTask = nil
+        slimmableApps = scanned
+        slimmerStage = .results
+        hasScannedSlimmer = true
+        isScanningSlimmer = false
+    }
+
+    func setSlimmableAppSelected(_ appURL: URL, selected: Bool) {
+        guard !isSlimmerBusy,
+              let index = slimmableApps.firstIndex(where: { $0.url == appURL }) else {
+            return
+        }
+        slimmableApps[index].isSelected = selected
+    }
+
+    func requestSlimApps() {
+        guard !isSlimmerBusy, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isEmptyingTrash else { return }
+        let plan = appSlimPlan
+        guard !plan.apps.isEmpty else { return }
+        appSlimConfirmation = plan
+    }
+
+    func confirmSlimApps(_ plan: AppSlimPlan) async {
+        guard appSlimConfirmation?.id == plan.id,
+              !isSlimmerBusy, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isEmptyingTrash else {
+            return
+        }
+        appSlimConfirmation = nil
+        isSlimmingApps = true
+
+        let slimmerService = self.slimmerService
+        let report = await Task.detached(priority: .userInitiated) {
+            await slimmerService.slim(plan)
+        }.value
+
+        slimmableApps.removeAll { report.slimmedAppURLs.contains($0.url) }
+        for index in slimmableApps.indices {
+            slimmableApps[index].isSelected = false
+        }
+        if report.slimmedApps > 0 {
+            hasScanned = false
+        }
+        await refreshStorage(forceTrashScan: false)
+        slimmerStage = .done(report)
+        isSlimmingApps = false
+    }
+
+    func dismissSlimmerDone() {
+        slimmerStage = .results
     }
 
     // MARK: - Homebrew
@@ -889,7 +997,7 @@ final class AppState: ObservableObject {
     }
 
     func handleEmptyTrashTap() {
-        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, trashStatus.hasItems else { return }
+        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps, trashStatus.hasItems else { return }
 
         if isConfirmingEmptyTrash {
             confirmResetTask?.cancel()
@@ -909,7 +1017,7 @@ final class AppState: ObservableObject {
     }
 
     private func emptyTrash() async {
-        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans else { return }
+        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps else { return }
         isEmptyingTrash = true
         emptyNoteResetTask?.cancel()
         emptyNoteResetTask = nil
@@ -937,7 +1045,7 @@ final class AppState: ObservableObject {
     }
 
     private func remove(_ plan: RemovalPlan) async {
-        guard !isBusy, !isEmptyingTrash, !isCleaningJunk, !isRemovingOrphans, report == nil, !plan.items.isEmpty else { return }
+        guard !isBusy, !isEmptyingTrash, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps, report == nil, !plan.items.isEmpty else { return }
         confirmation = nil
         isRemoving = true
         let uninstaller = ApplicationUninstaller(inventory: inventory)

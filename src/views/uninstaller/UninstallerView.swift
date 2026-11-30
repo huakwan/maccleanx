@@ -323,7 +323,9 @@ struct UninstallButtonStyle: ButtonStyle {
 
         configuration.label
             .font(.system(size: 16, weight: .semibold))
+            .multilineTextAlignment(.center)
             .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.52))
+            .padding(.horizontal, 6)
             .frame(width: 94, height: 94)
             .background {
                 Circle().fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
@@ -338,15 +340,29 @@ struct UninstallButtonStyle: ButtonStyle {
     }
 }
 
+private struct HeaderPillLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 5) {
+            configuration.icon
+            configuration.title
+        }
+        .lineLimit(1)
+    }
+}
+
 struct HeaderPillStyle: ButtonStyle {
     let fill: Double
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 11)
-            .frame(height: 26)
-            .background(.white.opacity(fill + (configuration.isPressed ? 0.14 : 0)), in: Capsule())
-            .contentShape(Capsule())
+        HStack(alignment: .center, spacing: 0) {
+            configuration.label
+        }
+        .labelStyle(HeaderPillLabelStyle())
+        .lineLimit(1)
+        .padding(.horizontal, 11)
+        .frame(height: 26, alignment: .center)
+        .background(.white.opacity(fill + (configuration.isPressed ? 0.14 : 0)), in: Capsule())
+        .contentShape(Capsule())
     }
 }
 
