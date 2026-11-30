@@ -56,21 +56,34 @@ maccleanx/
 │   ├── models/
 │   │   ├── InstalledApplication.swift # Sendable models (InstalledApplication, ChromeProfile, RelatedFile, RemovalPlan)
 │   │   ├── ApplicationSelection.swift # Per-app / per-file selection coverage state
+│   │   ├── AppUpdate.swift            # AppUpdateSource, AppUpdateStatus, AppUpdateResult, AppUpdateSummary, AppVersionComparator
+│   │   ├── Homebrew.swift             # HomebrewEnvironment, HomebrewCatalogPackage, HomebrewCommandResult
+│   │   ├── OrphanedFiles.swift        # OrphanedFile, OrphanedRemovalPlan, OrphanedRemovalReport
 │   │   ├── SystemStorage.swift        # DiskSpaceInfo, TrashStatus, EmptyTrashResult
-│   │   └── SystemJunk.swift           # JunkCategoryID (8 categories), JunkItem, JunkCleanPlan, JunkCleanReport
+│   │   └── SystemJunk.swift           # JunkCategoryID, JunkItem, JunkCleanPlan, JunkCleanReport
 │   ├── services/
 │   │   ├── ApplicationInventory.swift   # App bundle scanning, FileIdentity, size measurement
 │   │   ├── RelatedFileDiscovery.swift   # Library, cache, Hex.app, and Chrome profile discovery
 │   │   ├── ApplicationUninstaller.swift # Pre-flight validation, quitting, trashing, RemovalReport
+│   │   ├── AppUpdateService.swift       # App Store, Sparkle XML, and Homebrew Cask update checking
+│   │   ├── HomebrewService.swift        # Homebrew CLI runner, catalog fetch, cask install/upgrade
+│   │   ├── OrphanedFilesService.swift   # Pearcleaner-style orphan discovery and Trash removal
 │   │   ├── RunningApplications.swift    # Running app/helper detection, quit & Quick Look .appex termination
 │   │   ├── SystemStorageService.swift   # Disk space, Trash monitoring, and safe Trash emptying
-│   │   └── SystemJunkService.swift      # Allowlisted junk scan, Pearcleaner-style orphan matching, safe clean
+│   │   └── SystemJunkService.swift      # Allowlisted junk scan and safe permanent clean
 │   └── views/
 │       ├── main/                        # MainSplitView, SectionTheme, SidebarStorageFooter
 │       ├── junk/                        # SystemJunkView and permanent-clean confirmation sheet
-│       └── uninstaller/                 # App list, details, progress, checkboxes, confirmation/report views
+│       ├── orphans/                     # OrphanedFilesView and confirmation sheet
+│       ├── uninstaller/                 # App list, details, progress, checkboxes, confirmation/report views
+│       ├── updates/                     # AppUpdatesView and Homebrew adoption confirmation sheet
+│       └── homebrew/                    # HomebrewView and CLI session runner
 └── tests/
-    └── ApplicationUninstallerTests.swift # Standalone @main fixture-based test runner
+    ├── ApplicationUninstallerTests.swift # Standalone @main fixture-based test runner
+    ├── AppUpdateTests.swift              # Version comparator, Sparkle XML, Cask catalog, and eligibility tests
+    ├── HomebrewTests.swift               # Validation, parser, catalog, and CLI routing tests
+    ├── OrphanedFilesTests.swift          # Orphan discovery and removal tests
+    └── SystemJunkTests.swift             # System Junk scan and safety tests
 ```
 
 ## Key Invariants & Pitfalls
@@ -90,6 +103,7 @@ maccleanx/
    - System Junk permanently deletes only after explicit confirmation (`JunkCleanConfirmationSheet`), strictly gated by `SystemJunkService.allowedRoots` under `homeDirectory`, `protectedNames`/`protectedWords` (except inside `.Trash`), `skipOrphanTerms` and direct-child enforcement for `orphanedRoots`, and `FileIdentity` + `URL.hasUnredirectedPath` re-verification immediately before removal.
    - Re-verify `FileIdentity` (`device`, `inode`, `creationDate`) and `URL.hasUnredirectedPath` (reject symlinks/path redirections) immediately before trashing or deleting.
    - Protect MacCleanX itself (`com.huakwan.maccleanx`, `com.huakwan.maccleanx.dev`) and Apple system apps (except standalone `com.apple.IconComposer`).
+   - Exclude browser web-app shims (`CrAppModeShortcutID` / `CrAppModeShortcutURL`) in `ApplicationInventory.appBundle(at:)` so PWAs like YouTube or Google Meet are omitted from Applications and App Updates.
    - Keep workspaces, user documents, shared app-group containers, and system-wide service files outside discovery.
    - Preserve special exclusions such as `anomaly.hex` (Hex.app uses `~/Library/Application Support/hex` and `~/.config/hex`; never include Elixir's `~/.hex`).
    - Files with `readStatus != .complete` (e.g., `.permissionDenied` / `.incomplete`) must remain unselectable (`canSelect == false`).

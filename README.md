@@ -21,6 +21,9 @@ make run
 | `make build` | Builds `build/MacCleanX.app` for the current Mac architecture. |
 | `make dev` | Builds or reopens `build/MacCleanXDev.app` with Hot Reload enabled. |
 | `make test` | Runs fixture-based filesystem and uninstaller tests (`build/test_runner`). |
+| `make clear-icon-cache` | Refreshes Launch Services registration for existing MacCleanX and MacCleanX Dev builds and restarts the current user's Dock if it is running. |
+
+The build refreshes the icon after signing and before any launch. Reopening an existing Dev build skips the refresh.
 
 ## Features
 
@@ -41,8 +44,15 @@ make run
 ### Application Discovery
 
 - Scans `/Applications` and `~/Applications` (including ordinary subfolders) for third-party apps and standalone Icon Composer.
+- Excludes browser web-app shims (such as Chrome PWAs carrying `CrAppModeShortcutID` or `CrAppModeShortcutURL`).
 - Search by app name or bundle ID and sort by name or combined size (app bundle plus discovered related files).
 - Removal summaries reflect the selected app and/or selected related files.
+
+### App Updates
+
+- Checks only the installed applications discovered in the **Applications** inventory against **Mac App Store** (`_MASReceipt` + iTunes Lookup API), **Sparkle** (`SUFeedURL` Appcast XML), and the **Homebrew Cask** catalog (`cask.json`) with bundle-ID false-positive guards.
+- Groups results into **Updates Available**, **Up to Date**, and **Unable to Check** (with search and filter controls).
+- Supports direct 1-click updates (**Update via Brew** via `brew upgrade --cask` or **Adopt & Update** via `brew install --cask --force`) for eligible non-`.pkg` apps in `/Applications`, with confirmation and automatic app quit before updating, plus official App Store or download links for other sources.
 
 ### Related Files
 
@@ -100,10 +110,10 @@ make dev
 ├── resources/      # App icon (MacCleanX.icns)
 ├── src/
 │   ├── app/        # App entry point, AppState, and Dev Hot Reload
-│   ├── models/     # Application, selection, storage, and System Junk models
-│   ├── services/   # Inventory, related-file, storage, System Junk, and uninstaller services
-│   └── views/      # SwiftUI split view (main/, junk/, uninstaller/)
-└── tests/          # Temporary-fixture filesystem, uninstaller, and System Junk tests
+│   ├── models/     # Application, update, orphan, Homebrew, storage, and System Junk models
+│   ├── services/   # Inventory, update checking, related-file, storage, System Junk, orphan, Homebrew, and uninstaller services
+│   └── views/      # SwiftUI split view (main/, junk/, orphans/, uninstaller/, updates/, homebrew/)
+└── tests/          # Temporary-fixture uninstaller, System Junk, orphan, Homebrew, and App Update tests
 ```
 
 ## Credits
