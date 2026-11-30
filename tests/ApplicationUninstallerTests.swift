@@ -31,7 +31,11 @@ struct ApplicationUninstallerTests {
             ("Keeps related files when a nested copy appears", { try await $0.testKeepsSupportFilesWhenAnotherCopyAppearsAfterScan() }),
             ("Keeps an app replaced after review", { try await $0.testRefusesAppReplacedAfterScan() }),
             ("Keeps files of a running or immovable app", { try await $0.testKeepsRelatedFilesWhenAppIsRunningOrCannotBeMoved() }),
-            ("Keeps a redirected related file", { try await $0.testRefusesRelatedFileRedirectedAfterScan() })
+            ("Keeps a redirected related file", { try await $0.testRefusesRelatedFileRedirectedAfterScan() }),
+            ("Computes disk space metrics and reads startup volume", { try $0.testDiskSpaceCalculationAndStartupVolume() }),
+            ("Discovers Trash folders, skips symlinks, and tracks signature changes", { try $0.testTrashDiscoverySizeAndSignature() }),
+            ("Empties Trash safely without following symlinks and reports failures", { try $0.testEmptyTrashRemovesItemsSafelyAndReportsFailures() }),
+            ("Reports needsAccess when primary Trash directory is unreadable", { try $0.testTrashNeedsAccessWhenUnreadable() })
         ]
 
         for (name, test) in tests {
@@ -651,6 +655,195 @@ struct ApplicationUninstallerTests {
         expectEqual(report.movedRelatedFiles, 0)
         expectEqual(report.failures.count, 1)
         expect(FileManager.default.fileExists(atPath: destination.appendingPathComponent(cache.lastPathComponent).path))
+    }
+
+    func testDiskSpaceCalculationAndStartupVolume() throws {
+        let normal = DiskSpaceInfo(name: "Macintosh HD", totalBytes: 1_000, availableBytes: 250)
+        expectEqual(normal.usedBytes, 750)
+        expect(abs(normal.usedFraction - 0.75) < 0.0001)
+        expect(abs(normal.freeFraction - 0.25) < 0.0001)
+        expectEqual(normal.freePercent, 25)
+        expect(!normal.isNearlyFull)
+
+        let nearlyFull = DiskSpaceInfo(name: "Macintosh HD", totalBytes: 1_000, availableBytes: 50)
+        expectEqual(nearlyFull.usedBytes, 950)
+        expect(abs(nearlyFull.freeFraction - 0.05) < 0.0001)
+        expectEqual(nearlyFull.freePercent, 5)
+        expect(nearlyFull.isNearlyFull)
+
+        let clampedOver = DiskSpaceInfo(name: "Disk", totalBytes: 100, availableBytes: 200)
+        expectEqual(clampedOver.usedBytes, 0)
+        expectEqual(clampedOver.usedFraction, 0)
+        expectEqual(clampedOver.freeFraction, 1)
+        expectEqual(clampedOver.freePercent, 100)
+
+        let zeroTotal = DiskSpaceInfo(name: "Disk", totalBytes: 0, availableBytes: 0)
+        expectEqual(zeroTotal.usedFraction, 0)
+        expectEqual(zeroTotal.freeFraction, 0)
+        expectEqual(zeroTotal.freePercent, 0)
+
+        let startup = SystemStorageService.current.diskSpace()
+        expect(startup != nil)
+        if let startup {
+            expect(!startup.name.isEmpty)
+            expect(startup.totalBytes > 0)
+            expect(startup.availableBytes >= 0)
+            expect(startup.availableBytes <= startup.totalBytes)
+            expect((0...100).contains(startup.freePercent))
+        }
+    }
+
+    func testTrashDiscoverySizeAndSignature() throws {
+        let storageHome = fixture.root.appendingPathComponent("StorageHome", isDirectory: true)
+        let primaryTrash = storageHome.appendingPathComponent(".Trash", isDirectory: true)
+        let volumes = fixture.root.appendingPathComponent("Volumes", isDirectory: true)
+        let startupLink = volumes.appendingPathComponent("Macintosh HD", isDirectory: true)
+        let externalVolume = volumes.appendingPathComponent("ExternalDrive", isDirectory: true)
+        let uid: uid_t = 501
+        let externalTrash = externalVolume.appendingPathComponent(".Trashes/\(uid)", isDirectory: true)
+        let outsideTarget = fixture.root.appendingPathComponent("OutsideTarget", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: primaryTrash, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: volumes, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: externalTrash, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outsideTarget, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: startupLink, withDestinationURL: externalVolume)
+
+        let largeOutsideFile = outsideTarget.appendingPathComponent("big.bin")
+        try Data(repeating: 7, count: 65_536).write(to: largeOutsideFile)
+        let symlinkInTrash = primaryTrash.appendingPathComponent("LinkedBigFile")
+        try FileManager.default.createSymbolicLink(at: symlinkInTrash, withDestinationURL: largeOutsideFile)
+
+        let trashFile = primaryTrash.appendingPathComponent("note.txt")
+        try Data(repeating: 1, count: 4_096).write(to: trashFile)
+        let nestedDir = externalTrash.appendingPathComponent("Folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+        try Data(repeating: 2, count: 4_096).write(to: nestedDir.appendingPathComponent("item.dat"))
+
+        let service = SystemStorageService(
+            volumeURL: fixture.root,
+            homeDirectory: storageHome,
+            volumesDirectory: volumes,
+            uid: uid
+        )
+
+        let dirs = service.trashDirectories()
+        expectEqual(dirs.map(\.path), [primaryTrash.path, externalTrash.path])
+
+        let status = service.trashStatus()
+        guard case .available(let bytes, let itemCount) = status else {
+            preconditionFailure("Expected available trash status, got \(status)")
+        }
+        expectEqual(itemCount, 3)
+        expect(bytes > 0)
+        expect(bytes < 65_536)
+
+        let sigBefore = service.trashSignature()
+        Thread.sleep(forTimeInterval: 0.02)
+        try Data([9, 9]).write(to: primaryTrash.appendingPathComponent("added.txt"))
+        let sigAfter = service.trashSignature()
+        expect(sigBefore != sigAfter)
+    }
+
+    func testEmptyTrashRemovesItemsSafelyAndReportsFailures() throws {
+        let storageHome = fixture.root.appendingPathComponent("EmptyHome", isDirectory: true)
+        let primaryTrash = storageHome.appendingPathComponent(".Trash", isDirectory: true)
+        let volumes = fixture.root.appendingPathComponent("EmptyVolumes", isDirectory: true)
+        let outsideTarget = fixture.root.appendingPathComponent("PreservedOutside.txt")
+
+        try FileManager.default.createDirectory(at: primaryTrash, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: volumes, withIntermediateDirectories: true)
+        try Data([1, 2, 3, 4]).write(to: outsideTarget)
+
+        try Data(repeating: 3, count: 4_096).write(to: primaryTrash.appendingPathComponent("trash-file.bin"))
+        let nested = primaryTrash.appendingPathComponent("NestedDir", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try Data(repeating: 4, count: 4_096).write(to: nested.appendingPathComponent("inner.bin"))
+        try FileManager.default.createSymbolicLink(
+            at: primaryTrash.appendingPathComponent("LinkToOutside"),
+            withDestinationURL: outsideTarget
+        )
+
+        let service = SystemStorageService(
+            volumeURL: fixture.root,
+            homeDirectory: storageHome,
+            volumesDirectory: volumes,
+            uid: 501,
+            unlockItem: { _ in }
+        )
+
+        let result = service.emptyTrash()
+        expectEqual(result.failedCount, 0)
+        expect(result.freedBytes > 0)
+        expect(FileManager.default.fileExists(atPath: outsideTarget.path))
+        expectEqual(service.trashStatus(), .available(bytes: 0, itemCount: 0))
+
+        // Verify unlockItem is invoked on non-symlink removal failure and failures are counted,
+        // while symlinks are never passed to unlockItem.
+        let lockedFile = primaryTrash.appendingPathComponent("locked.txt")
+        try Data([5, 6, 7]).write(to: lockedFile)
+        try FileManager.default.createSymbolicLink(
+            at: primaryTrash.appendingPathComponent("locked-link"),
+            withDestinationURL: outsideTarget
+        )
+
+        let unlockedPaths = UnlockedRecorder()
+        let failingService = SystemStorageService(
+            volumeURL: fixture.root,
+            homeDirectory: storageHome,
+            volumesDirectory: volumes,
+            uid: 501,
+            unlockItem: { url in unlockedPaths.record(url.lastPathComponent) }
+        )
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: primaryTrash.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: primaryTrash.path) }
+
+        let failureResult = failingService.emptyTrash()
+        expectEqual(failureResult.failedCount, 2)
+        expectEqual(failureResult.freedBytes, 0)
+        expectEqual(unlockedPaths.names, ["locked.txt"])
+    }
+
+    func testTrashNeedsAccessWhenUnreadable() throws {
+        let storageHome = fixture.root.appendingPathComponent("RestrictedHome", isDirectory: true)
+        let primaryTrash = storageHome.appendingPathComponent(".Trash", isDirectory: true)
+        let volumes = fixture.root.appendingPathComponent("RestrictedVolumes", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: primaryTrash, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: volumes, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: primaryTrash.appendingPathComponent("secret.txt"))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: primaryTrash.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: primaryTrash.path) }
+
+        let service = SystemStorageService(
+            volumeURL: fixture.root,
+            homeDirectory: storageHome,
+            volumesDirectory: volumes,
+            uid: 501
+        )
+
+        let status = service.trashStatus()
+        expectEqual(status, .needsAccess)
+        expect(!status.hasItems)
+    }
+}
+
+private final class UnlockedRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [String] = []
+
+    var names: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recorded
+    }
+
+    func record(_ name: String) {
+        lock.lock()
+        recorded.append(name)
+        lock.unlock()
     }
 }
 

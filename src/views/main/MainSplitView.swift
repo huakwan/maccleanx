@@ -20,7 +20,7 @@ struct MainSplitView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-                .frame(width: 190)
+                .frame(width: 220)
             UninstallerView(state: state)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background { mainBackground }
@@ -29,6 +29,7 @@ struct MainSplitView: View {
         .tint(AppPalette.accent)
         .ignoresSafeArea(.container, edges: .top)
         .task { await state.refresh() }
+        .task { await state.monitorStorage() }
     }
 
     private var mainBackground: some View {
@@ -67,6 +68,8 @@ struct MainSplitView: View {
             .accessibilityAddTraits(.isSelected)
 
             Spacer()
+
+            SidebarStorageFooter(state: state)
         }
         .padding(.horizontal, 14)
         .padding(.top, 44)
