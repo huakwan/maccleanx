@@ -4,6 +4,7 @@ struct ApplicationProgressView: View {
     let symbol: String
     let title: String
     let message: String
+    var theme: SectionTheme = .applications
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -18,7 +19,7 @@ struct ApplicationProgressView: View {
 
             Text(message)
                 .font(.system(size: 14))
-                .foregroundStyle(AppPalette.secondary)
+                .foregroundStyle(theme.secondary)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -27,7 +28,7 @@ struct ApplicationProgressView: View {
     private var animatedIcon: some View {
         ZStack {
             RadialGradient(
-                colors: [AppPalette.accent.opacity(0.32), .clear],
+                colors: [theme.accent.opacity(0.32), .clear],
                 center: .center,
                 startRadius: 30,
                 endRadius: 112
@@ -55,7 +56,7 @@ struct ApplicationProgressView: View {
                 .frame(width: 134, height: 134)
                 .background {
                     Circle().fill(
-                        LinearGradient(colors: [AppPalette.accent, .blue], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(colors: [theme.accent, theme.accentDeep], startPoint: .top, endPoint: .bottom)
                     )
                 }
                 .overlay { Circle().strokeBorder(.white.opacity(0.28)) }

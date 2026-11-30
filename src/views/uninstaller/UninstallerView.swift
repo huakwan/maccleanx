@@ -57,10 +57,18 @@ struct UninstallerView: View {
         .padding(.top, 33)
         .padding(.bottom, 22)
         .sheet(item: $state.confirmation) { plan in
-            ProfileRemovalConfirmation(plan: plan) {
-                state.confirmation = nil
-            } confirm: {
-                Task { await state.removeConfirmedProfile(plan) }
+            if plan.profileOnly {
+                ProfileRemovalConfirmation(plan: plan) {
+                    state.confirmation = nil
+                } confirm: {
+                    Task { await state.confirmRemoval(plan) }
+                }
+            } else {
+                SelectionRemovalConfirmation(plan: plan) {
+                    state.confirmation = nil
+                } confirm: {
+                    Task { await state.confirmRemoval(plan) }
+                }
             }
         }
         .sheet(item: $state.report) { report in
@@ -232,11 +240,6 @@ struct UninstallerView: View {
             state.focusedAppID == app.id ? AppPalette.selected : AppPalette.surface,
             in: RoundedRectangle(cornerRadius: 10)
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(state.focusedAppID == app.id ? AppPalette.accent.opacity(0.34) : .clear)
-                .allowsHitTesting(false)
-        }
     }
 
     private func selectionControl(for app: InstalledApplication) -> some View {
@@ -290,10 +293,10 @@ struct UninstallerView: View {
 
         return VStack(spacing: 9) {
             Button(title) {
-                Task { await state.removeSelection() }
+                state.requestRemoval()
             }
             .buttonStyle(UninstallButtonStyle())
-            .disabled(selection.items.isEmpty || state.isBusy)
+            .disabled(selection.items.isEmpty || state.isBusy || state.isEmptyingTrash || state.isCleaningJunk)
             Text(footerSummary(selection))
                 .font(.caption)
                 .foregroundStyle(AppPalette.secondary)
@@ -309,12 +312,13 @@ struct UninstallerView: View {
     }
 }
 
-private struct UninstallButtonStyle: ButtonStyle {
+struct UninstallButtonStyle: ButtonStyle {
+    var theme: SectionTheme = .applications
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         let colors: [Color] = isEnabled
-            ? [AppPalette.accent, .blue]
+            ? [theme.accent, theme.accentDeep]
             : [.white.opacity(0.18), .white.opacity(0.10)]
 
         configuration.label
@@ -334,7 +338,7 @@ private struct UninstallButtonStyle: ButtonStyle {
     }
 }
 
-private struct HeaderPillStyle: ButtonStyle {
+struct HeaderPillStyle: ButtonStyle {
     let fill: Double
 
     func makeBody(configuration: Configuration) -> some View {

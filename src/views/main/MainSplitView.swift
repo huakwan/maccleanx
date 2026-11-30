@@ -14,19 +14,70 @@ enum AppPalette {
     static let control = Color.black.opacity(0.19)
 }
 
+struct SectionTheme: Equatable {
+    let backgroundStart: Color
+    let backgroundEnd: Color
+    let backgroundGlow: Color
+    let sidebarTop: Color
+    let sidebarBottom: Color
+    let accent: Color
+    let accentDeep: Color
+    let secondary: Color
+
+    static let applications = SectionTheme(
+        backgroundStart: AppPalette.backgroundStart,
+        backgroundEnd: AppPalette.backgroundEnd,
+        backgroundGlow: AppPalette.backgroundGlow,
+        sidebarTop: AppPalette.sidebarTop,
+        sidebarBottom: AppPalette.sidebarBottom,
+        accent: AppPalette.accent,
+        accentDeep: .blue,
+        secondary: AppPalette.secondary
+    )
+
+    static let systemJunk = SectionTheme(
+        backgroundStart: Color(red: 8.0 / 255, green: 54.0 / 255, blue: 56.0 / 255),
+        backgroundEnd: Color(red: 21.0 / 255, green: 140.0 / 255, blue: 102.0 / 255),
+        backgroundGlow: Color(red: 52.0 / 255, green: 217.0 / 255, blue: 154.0 / 255),
+        sidebarTop: Color(red: 4.0 / 255, green: 33.0 / 255, blue: 36.0 / 255),
+        sidebarBottom: Color(red: 11.0 / 255, green: 74.0 / 255, blue: 56.0 / 255),
+        accent: Color(red: 52.0 / 255, green: 217.0 / 255, blue: 154.0 / 255),
+        accentDeep: Color(red: 21.0 / 255, green: 140.0 / 255, blue: 102.0 / 255),
+        secondary: Color(red: 0.72, green: 0.90, blue: 0.84)
+    )
+}
+
+extension SidebarSection {
+    var theme: SectionTheme {
+        switch self {
+        case .systemJunk: .systemJunk
+        case .applications: .applications
+        }
+    }
+}
+
 struct MainSplitView: View {
     @ObservedObject var state: AppState
+
+    private var activeTheme: SectionTheme { state.selectedSection.theme }
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
                 .frame(width: 220)
-            UninstallerView(state: state)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background { mainBackground }
+            Group {
+                switch state.selectedSection {
+                case .systemJunk:
+                    SystemJunkView(state: state)
+                case .applications:
+                    UninstallerView(state: state)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { mainBackground }
         }
         .foregroundStyle(.white)
-        .tint(AppPalette.accent)
+        .tint(activeTheme.accent)
         .ignoresSafeArea(.container, edges: .top)
         .task { await state.refresh() }
         .task { await state.monitorStorage() }
@@ -34,18 +85,19 @@ struct MainSplitView: View {
 
     private var mainBackground: some View {
         LinearGradient(
-            colors: [AppPalette.backgroundStart, AppPalette.backgroundEnd],
+            colors: [activeTheme.backgroundStart, activeTheme.backgroundEnd],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
         .overlay {
             RadialGradient(
-                colors: [AppPalette.backgroundGlow.opacity(0.38), .clear],
+                colors: [activeTheme.backgroundGlow.opacity(0.32), .clear],
                 center: UnitPoint(x: 0.94, y: 0.08),
                 startRadius: 0,
                 endRadius: 420
             )
         }
+        .animation(.easeInOut(duration: 0.3), value: state.selectedSection)
     }
 
     private var sidebar: some View {
@@ -54,18 +106,41 @@ struct MainSplitView: View {
                 .font(.system(size: 20, weight: .semibold))
                 .padding(.horizontal, 8)
 
-            Label {
-                Text("Applications").font(.system(size: 13, weight: .semibold))
-            } icon: {
-                Image(systemName: "shippingbox")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(width: 26, height: 26)
-                    .background(.blue.gradient, in: RoundedRectangle(cornerRadius: 8))
+            VStack(spacing: 6) {
+                ForEach(SidebarSection.allCases) { section in
+                    let isSelected = state.selectedSection == section
+                    Button {
+                        state.selectedSection = section
+                    } label: {
+                        Label {
+                            Text(section.title)
+                                .font(.system(size: 13, weight: .semibold))
+                        } icon: {
+                            Image(systemName: section.symbol)
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(width: 26, height: 26)
+                                .background(
+                                    LinearGradient(
+                                        colors: [section.theme.accent, section.theme.accentDeep],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                    .opacity(isSelected ? 1 : 0.78),
+                                    in: RoundedRectangle(cornerRadius: 8)
+                                )
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(
+                            isSelected ? AppPalette.selected : .clear,
+                            in: RoundedRectangle(cornerRadius: 11)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 11))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(8)
-            .background(AppPalette.selected, in: RoundedRectangle(cornerRadius: 11))
-            .accessibilityAddTraits(.isSelected)
 
             Spacer()
 
@@ -77,10 +152,11 @@ struct MainSplitView: View {
         .frame(maxHeight: .infinity)
         .background {
             LinearGradient(
-                colors: [AppPalette.sidebarTop, AppPalette.sidebarBottom],
+                colors: [activeTheme.sidebarTop, activeTheme.sidebarBottom],
                 startPoint: .top,
                 endPoint: .bottom
             )
+            .animation(.easeInOut(duration: 0.3), value: state.selectedSection)
         }
     }
 }

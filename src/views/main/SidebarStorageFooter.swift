@@ -89,7 +89,8 @@ struct SidebarStorageFooter: View {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    let canEmpty = state.trashStatus.hasItems && !state.isRemoving && !state.isEmptyingTrash
+                    let canEmpty = state.trashStatus.hasItems &&
+                        !state.isRemoving && !state.isEmptyingTrash && !state.isCleaningJunk
                     Button(state.isConfirmingEmptyTrash ? "Sure?" : "Empty") {
                         state.handleEmptyTrashTap()
                     }

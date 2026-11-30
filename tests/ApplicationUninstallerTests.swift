@@ -35,7 +35,12 @@ struct ApplicationUninstallerTests {
             ("Computes disk space metrics and reads startup volume", { try $0.testDiskSpaceCalculationAndStartupVolume() }),
             ("Discovers Trash folders, skips symlinks, and tracks signature changes", { try $0.testTrashDiscoverySizeAndSignature() }),
             ("Empties Trash safely without following symlinks and reports failures", { try $0.testEmptyTrashRemovesItemsSafelyAndReportsFailures() }),
-            ("Reports needsAccess when primary Trash directory is unreadable", { try $0.testTrashNeedsAccessWhenUnreadable() })
+            ("Reports needsAccess when primary Trash directory is unreadable", { try $0.testTrashNeedsAccessWhenUnreadable() }),
+            ("Enforces System Junk allowlist and protected items", { try $0.testSystemJunkSafetyAllowlistAndProtectedItems() }),
+            ("Scans System Junk categories with default selection and in-use detection", { try $0.testSystemJunkScanSelectionAndInUseDetection() }),
+            ("Cleans System Junk safely with TOCTOU checks and Trash unlock retry", { try $0.testSystemJunkCleanDeletesSafelyAndHandlesTOCTOUAndLockedTrash() }),
+            ("Discovers orphaned files matching Pearcleaner reverse-path logic", { try $0.testSystemJunkOrphanedFilesDiscoveryMatchesPearcleanerLogic() }),
+            ("Cleans selected orphaned files while keeping installed app data", { try $0.testSystemJunkOrphanedFilesCleaningDeletesSelectedOrphan() })
         ]
 
         for (name, test) in tests {
@@ -827,6 +832,285 @@ struct ApplicationUninstallerTests {
         let status = service.trashStatus()
         expectEqual(status, .needsAccess)
         expect(!status.hasItems)
+    }
+
+    func testSystemJunkSafetyAllowlistAndProtectedItems() throws {
+        let home = fixture.root.appendingPathComponent("JunkSafetyHome", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let service = SystemJunkService(homeDirectory: home)
+
+        for category in JunkCategoryID.allCases {
+            for root in category.relativeRoots {
+                expect(SystemJunkService.allowedRoots.contains(root))
+                expect(!service.isDeletable(home.appendingPathComponent(root)))
+            }
+        }
+
+        let protectedPaths = [
+            "Library/Application Support/Google/Chrome/Default",
+            "Library/Application Support/Firefox/Profiles",
+            "Library/Mail/V10",
+            "Library/Keychains/login.keychain-db",
+            "Library/Cookies/Cookies.binarycookies",
+            "Library/Containers/com.apple.Safari",
+            "Documents/thesis.docx",
+            "Library/Caches/../Application Support/Google",
+            "Library/Caches/CloudKit",
+            "Library/Caches/com.apple.akd",
+            "Library/Caches/com.1password.1password",
+            "Library/Caches/com.app.AuthService"
+        ]
+        for relativePath in protectedPaths {
+            expect(!service.isDeletable(home.appendingPathComponent(relativePath)))
+        }
+
+        expect(service.isDeletable(home.appendingPathComponent("Library/Caches/com.google.Chrome")))
+        expect(service.isDeletable(home.appendingPathComponent("Library/Caches/Homebrew")))
+        expect(service.isDeletable(home.appendingPathComponent(".Trash/old.dmg")))
+        expect(service.isDeletable(home.appendingPathComponent(".Trash/passwords-backup.txt")))
+    }
+
+    func testSystemJunkScanSelectionAndInUseDetection() throws {
+        let home = fixture.root.appendingPathComponent("JunkScanHome", isDirectory: true)
+        let caches = home.appendingPathComponent("Library/Caches", isDirectory: true)
+        let logs = home.appendingPathComponent("Library/Logs", isDirectory: true)
+        let huggingface = home.appendingPathComponent(".cache/huggingface", isDirectory: true)
+        let trash = home.appendingPathComponent(".Trash", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: caches.appendingPathComponent("com.google.Chrome"), withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 8_192).write(to: caches.appendingPathComponent("com.google.Chrome/data.bin"))
+
+        try FileManager.default.createDirectory(at: caches.appendingPathComponent("com.google.Chrome.helper"), withIntermediateDirectories: true)
+        try Data(repeating: 2, count: 4_096).write(to: caches.appendingPathComponent("com.google.Chrome.helper/helper.bin"))
+
+        try FileManager.default.createDirectory(at: caches.appendingPathComponent("com.google.Chromecast"), withIntermediateDirectories: true)
+        try Data(repeating: 3, count: 16_384).write(to: caches.appendingPathComponent("com.google.Chromecast/cast.bin"))
+
+        try FileManager.default.createDirectory(at: caches.appendingPathComponent("Homebrew"), withIntermediateDirectories: true)
+        try Data(repeating: 4, count: 4_096).write(to: caches.appendingPathComponent("Homebrew/cache.bin"))
+
+        try FileManager.default.createDirectory(at: caches.appendingPathComponent("CloudKit"), withIntermediateDirectories: true)
+        try Data(repeating: 5, count: 4_096).write(to: caches.appendingPathComponent("CloudKit/sync.bin"))
+
+        try Data(repeating: 6, count: 1_024).write(to: caches.appendingPathComponent(".DS_Store"))
+        try Data().write(to: caches.appendingPathComponent("empty-file.bin"))
+        try FileManager.default.createSymbolicLink(
+            at: caches.appendingPathComponent("SymlinkCache"),
+            withDestinationURL: home
+        )
+
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        try Data(repeating: 7, count: 4_096).write(to: logs.appendingPathComponent("app.log"))
+
+        try FileManager.default.createDirectory(at: huggingface, withIntermediateDirectories: true)
+        try Data(repeating: 8, count: 12_288).write(to: huggingface.appendingPathComponent("model.bin"))
+
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        try Data(repeating: 9, count: 4_096).write(to: trash.appendingPathComponent("old.dmg"))
+
+        let service = SystemJunkService(homeDirectory: home)
+        let categories = service.scan(runningIdentifiers: ["com.google.chrome", "google chrome"])
+
+        expectEqual(categories.map(\.id), JunkCategoryID.allCases)
+
+        guard let cacheCategory = categories.first(where: { $0.id == .userCaches }) else {
+            preconditionFailure("Missing userCaches category")
+        }
+        expectEqual(
+            cacheCategory.items.map(\.name),
+            ["com.google.Chromecast", "com.google.Chrome", "com.google.Chrome.helper", "Homebrew"]
+        )
+
+        let chromeItem = cacheCategory.items.first { $0.name == "com.google.Chrome" }
+        let helperItem = cacheCategory.items.first { $0.name == "com.google.Chrome.helper" }
+        let castItem = cacheCategory.items.first { $0.name == "com.google.Chromecast" }
+        let brewItem = cacheCategory.items.first { $0.name == "Homebrew" }
+
+        expectEqual(chromeItem?.isInUse, true)
+        expectEqual(chromeItem?.isSelected, false)
+        expectEqual(helperItem?.isInUse, true)
+        expectEqual(helperItem?.isSelected, false)
+        expectEqual(castItem?.isInUse, false)
+        expectEqual(castItem?.isSelected, true)
+        expectEqual(brewItem?.isInUse, false)
+        expectEqual(brewItem?.isSelected, true)
+        expectEqual(cacheCategory.selectionState, .mixed)
+
+        guard let mlCategory = categories.first(where: { $0.id == .mlModelCaches }) else {
+            preconditionFailure("Missing mlModelCaches category")
+        }
+        expectEqual(mlCategory.items.count, 1)
+        expectEqual(mlCategory.items.first?.isSelected, false)
+
+        guard let logsCategory = categories.first(where: { $0.id == .logs }),
+              let trashCategory = categories.first(where: { $0.id == .trash }) else {
+            preconditionFailure("Missing logs or trash category")
+        }
+        expectEqual(logsCategory.items.map(\.name), ["app.log"])
+        expectEqual(logsCategory.items.first?.isSelected, true)
+        expectEqual(trashCategory.items.map(\.name), ["old.dmg"])
+        expectEqual(trashCategory.items.first?.isSelected, true)
+    }
+
+    func testSystemJunkCleanDeletesSafelyAndHandlesTOCTOUAndLockedTrash() throws {
+        let home = fixture.root.appendingPathComponent("JunkCleanHome", isDirectory: true)
+        let caches = home.appendingPathComponent("Library/Caches", isDirectory: true)
+        let trash = home.appendingPathComponent(".Trash", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+
+        let normalCache = caches.appendingPathComponent("normal.cache")
+        let replacedCache = caches.appendingPathComponent("replaced.cache")
+        let lockedTrash = trash.appendingPathComponent("locked.dmg")
+
+        try Data(repeating: 1, count: 4_096).write(to: normalCache)
+        try Data(repeating: 2, count: 4_096).write(to: replacedCache)
+        try Data(repeating: 3, count: 8_192).write(to: lockedTrash)
+
+        let scanner = SystemJunkService(homeDirectory: home)
+        let scanned = scanner.scan(runningIdentifiers: [])
+
+        // Simulate TOCTOU replacement after scan.
+        try FileManager.default.removeItem(at: replacedCache)
+        try Data(repeating: 9, count: 4_096).write(to: replacedCache)
+
+        let unlocked = UnlockedRecorder()
+        let lockedAttempts = UnlockedRecorder()
+        let cleanService = SystemJunkService(
+            homeDirectory: home,
+            unlockItem: { url in unlocked.record(url.lastPathComponent) },
+            removeItem: { url in
+                if url == lockedTrash && lockedAttempts.names.isEmpty {
+                    lockedAttempts.record("first-fail")
+                    throw CocoaError(.fileWriteNoPermission)
+                }
+                try FileManager.default.removeItem(at: url)
+            }
+        )
+
+        let items = scanned.flatMap(\.items)
+        let plan = JunkCleanPlan(
+            items: items,
+            trashItemCount: scanned.first { $0.id == .trash }?.items.count ?? 0
+        )
+        let report = cleanService.clean(plan)
+
+        expectEqual(report.cleanedCount, 2)
+        expectEqual(report.failedCount, 1)
+        expect(report.freedBytes > 0)
+        expect(!FileManager.default.fileExists(atPath: normalCache.path))
+        expect(!FileManager.default.fileExists(atPath: lockedTrash.path))
+        expect(FileManager.default.fileExists(atPath: replacedCache.path))
+        expectEqual(unlocked.names, ["locked.dmg"])
+    }
+
+    func testSystemJunkOrphanedFilesDiscoveryMatchesPearcleanerLogic() throws {
+        let home = fixture.root.appendingPathComponent("JunkOrphanHome", isDirectory: true)
+        let apps = fixture.root.appendingPathComponent("OrphanApps", isDirectory: true)
+        let appSupport = home.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let preferences = home.appendingPathComponent("Library/Preferences", isDirectory: true)
+        let containers = home.appendingPathComponent("Library/Containers", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: containers, withIntermediateDirectories: true)
+
+        // Installed app: InstalledApp.app (com.example.installedapp)
+        let installedApp = apps.appendingPathComponent("InstalledApp.app", isDirectory: true)
+        try fixture.writeBundleInfo(at: installedApp, name: "Installed App", id: "com.example.installedapp")
+
+        // Installed app support data (should NOT be flagged)
+        let installedBundleSupport = appSupport.appendingPathComponent("com.example.installedapp", isDirectory: true)
+        try FileManager.default.createDirectory(at: installedBundleSupport, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 4_096).write(to: installedBundleSupport.appendingPathComponent("db.sqlite"))
+
+        let installedNameSupport = appSupport.appendingPathComponent("Installed App", isDirectory: true)
+        try FileManager.default.createDirectory(at: installedNameSupport, withIntermediateDirectories: true)
+        try Data(repeating: 2, count: 4_096).write(to: installedNameSupport.appendingPathComponent("state.dat"))
+
+        // UUID container belonging to installed app via container metadata (should NOT be flagged)
+        let uuidContainer = containers.appendingPathComponent("12345678-1234-1234-1234-1234567890AB", isDirectory: true)
+        try FileManager.default.createDirectory(at: uuidContainer, withIntermediateDirectories: true)
+        let containerMeta = try PropertyListSerialization.data(
+            fromPropertyList: ["MCMMetadataIdentifier": "com.example.installedapp"],
+            format: .xml,
+            options: 0
+        )
+        try containerMeta.write(to: uuidContainer.appendingPathComponent(".com.apple.containermanagerd.metadata.plist"))
+        try Data(repeating: 3, count: 4_096).write(to: uuidContainer.appendingPathComponent("cache.bin"))
+
+        // Skipped system/vendor folders and 32-hex UUID (should NOT be flagged)
+        let safariContainer = containers.appendingPathComponent("com.apple.Safari", isDirectory: true)
+        try FileManager.default.createDirectory(at: safariContainer, withIntermediateDirectories: true)
+        try Data(repeating: 4, count: 4_096).write(to: safariContainer.appendingPathComponent("prefs.plist"))
+
+        let googleSupport = appSupport.appendingPathComponent("Google", isDirectory: true)
+        try FileManager.default.createDirectory(at: googleSupport, withIntermediateDirectories: true)
+        try Data(repeating: 5, count: 4_096).write(to: googleSupport.appendingPathComponent("chrome.dat"))
+
+        let rawUUIDSupport = appSupport.appendingPathComponent("0123456789abcdef0123456789abcdef", isDirectory: true)
+        try FileManager.default.createDirectory(at: rawUUIDSupport, withIntermediateDirectories: true)
+        try Data(repeating: 6, count: 4_096).write(to: rawUUIDSupport.appendingPathComponent("blob.dat"))
+
+        // True orphaned items from a removed app (SHOULD be flagged, default unselected)
+        let orphanSupport = appSupport.appendingPathComponent("com.oldvendor.removedapp", isDirectory: true)
+        try FileManager.default.createDirectory(at: orphanSupport, withIntermediateDirectories: true)
+        try Data(repeating: 7, count: 8_192).write(to: orphanSupport.appendingPathComponent("leftover.dat"))
+
+        let orphanPlist = preferences.appendingPathComponent("com.oldvendor.removedapp.plist")
+        try Data(repeating: 8, count: 4_096).write(to: orphanPlist)
+
+        let service = SystemJunkService(homeDirectory: home, applicationFolders: [apps])
+        let categories = service.scan(runningIdentifiers: [])
+
+        guard let orphanCategory = categories.first(where: { $0.id == .orphanedFiles }) else {
+            preconditionFailure("Missing orphanedFiles category")
+        }
+
+        expectEqual(
+            orphanCategory.items.map(\.name),
+            ["com.oldvendor.removedapp", "com.oldvendor.removedapp.plist"]
+        )
+        expect(orphanCategory.items.allSatisfy { !$0.isSelected })
+        expectEqual(orphanCategory.selectionState, .none)
+    }
+
+    func testSystemJunkOrphanedFilesCleaningDeletesSelectedOrphan() throws {
+        let home = fixture.root.appendingPathComponent("JunkOrphanCleanHome", isDirectory: true)
+        let apps = fixture.root.appendingPathComponent("OrphanCleanApps", isDirectory: true)
+        let appSupport = home.appendingPathComponent("Library/Application Support", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
+
+        let installedApp = apps.appendingPathComponent("KeepMe.app", isDirectory: true)
+        try fixture.writeBundleInfo(at: installedApp, name: "KeepMe", id: "com.example.keepme")
+
+        let keepSupport = appSupport.appendingPathComponent("com.example.keepme", isDirectory: true)
+        try FileManager.default.createDirectory(at: keepSupport, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 4_096).write(to: keepSupport.appendingPathComponent("keep.dat"))
+
+        let orphanSupport = appSupport.appendingPathComponent("com.oldvendor.deletedapp", isDirectory: true)
+        try FileManager.default.createDirectory(at: orphanSupport, withIntermediateDirectories: true)
+        try Data(repeating: 2, count: 8_192).write(to: orphanSupport.appendingPathComponent("orphan.dat"))
+
+        let service = SystemJunkService(homeDirectory: home, applicationFolders: [apps])
+        let scanned = service.scan(runningIdentifiers: [])
+        guard let orphanCategory = scanned.first(where: { $0.id == .orphanedFiles }) else {
+            preconditionFailure("Missing orphanedFiles category")
+        }
+        expectEqual(orphanCategory.items.map(\.name), ["com.oldvendor.deletedapp"])
+
+        let plan = JunkCleanPlan(items: orphanCategory.items, trashItemCount: 0)
+        let report = service.clean(plan)
+
+        expectEqual(report.cleanedCount, 1)
+        expectEqual(report.failedCount, 0)
+        expect(report.freedBytes > 0)
+        expect(!FileManager.default.fileExists(atPath: orphanSupport.path))
+        expect(FileManager.default.fileExists(atPath: keepSupport.path))
     }
 }
 

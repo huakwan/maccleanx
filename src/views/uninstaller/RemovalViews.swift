@@ -1,5 +1,96 @@
 import SwiftUI
 
+struct SelectionRemovalConfirmation: View {
+    let plan: RemovalPlan
+    let cancel: () -> Void
+    let confirm: () -> Void
+
+    var body: some View {
+        RemovalDialog(
+            title: title,
+            summary: summary,
+            symbol: "trash",
+            symbolColor: .blue
+        ) {
+            Text("Items will be moved to the Trash so you can put them back if needed. Running apps will be asked to quit first.")
+                .font(.callout)
+                .foregroundStyle(AppPalette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            RemovalDialogDetails {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(plan.items, id: \.app.id) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Text(item.app.name)
+                                    .fontWeight(.semibold)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                if item.removesApp {
+                                    Text(formattedSize(item.app.size))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(AppPalette.secondary)
+                                }
+                            }
+                            if item.removesApp {
+                                Label(item.app.url.displayPath, systemImage: "app")
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .foregroundStyle(AppPalette.secondary)
+                                    .font(.caption)
+                            }
+                            ForEach(item.relatedFiles) { file in
+                                HStack(spacing: 8) {
+                                    Label(file.url.displayPath, systemImage: "doc")
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .foregroundStyle(AppPalette.secondary)
+                                    Spacer(minLength: 8)
+                                    Text(formattedSize(file.size))
+                                        .monospacedDigit()
+                                        .foregroundStyle(AppPalette.secondary)
+                                }
+                                .font(.caption)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        } actions: {
+            Button("Cancel", role: .cancel, action: cancel)
+                .buttonStyle(RemovalDialogButtonStyle(prominent: false))
+                .keyboardShortcut(.cancelAction)
+            Button(confirmTitle, role: .destructive, action: confirm)
+                .buttonStyle(RemovalDialogButtonStyle())
+                .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private var title: String {
+        if plan.appCount > 0 {
+            return "Move \(plan.appCount) \(plan.appCount == 1 ? "app" : "apps") to Trash?"
+        }
+        return "Move \(plan.fileCount) related \(plan.fileCount == 1 ? "file" : "files") to Trash?"
+    }
+
+    private var summary: String {
+        var parts: [String] = []
+        if plan.appCount > 0 {
+            parts.append("\(plan.appCount) \(plan.appCount == 1 ? "app" : "apps")")
+        }
+        if plan.fileCount > 0 {
+            parts.append("\(plan.fileCount) related \(plan.fileCount == 1 ? "file" : "files")")
+        }
+        parts.append(formattedSize(plan.size))
+        return parts.joined(separator: " · ")
+    }
+
+    private var confirmTitle: String {
+        plan.appCount > 0 ? "Uninstall \(formattedSize(plan.size))" : "Move to Trash"
+    }
+}
+
 struct ProfileRemovalConfirmation: View {
     let plan: RemovalPlan
     let cancel: () -> Void
@@ -100,11 +191,12 @@ struct RemovalResultView: View {
     }
 }
 
-private struct RemovalDialog<Content: View, Actions: View>: View {
+struct RemovalDialog<Content: View, Actions: View>: View {
     let title: String
     let summary: String
     let symbol: String
     let symbolColor: Color
+    var theme: SectionTheme = .applications
     @ViewBuilder let content: Content
     @ViewBuilder let actions: Actions
 
@@ -123,7 +215,7 @@ private struct RemovalDialog<Content: View, Actions: View>: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(summary)
                         .font(.callout)
-                        .foregroundStyle(AppPalette.secondary)
+                        .foregroundStyle(theme.secondary)
                 }
             }
             content
@@ -137,7 +229,7 @@ private struct RemovalDialog<Content: View, Actions: View>: View {
         .foregroundStyle(.white)
         .background {
             LinearGradient(
-                colors: [AppPalette.sidebarTop, AppPalette.sidebarBottom, AppPalette.backgroundEnd],
+                colors: [theme.sidebarTop, theme.sidebarBottom, theme.backgroundEnd],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -146,7 +238,7 @@ private struct RemovalDialog<Content: View, Actions: View>: View {
     }
 }
 
-private struct RemovalDialogDetails<Content: View>: View {
+struct RemovalDialogDetails<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -162,11 +254,18 @@ private struct RemovalDialogDetails<Content: View>: View {
     }
 }
 
-private struct RemovalDialogButtonStyle: ButtonStyle {
+struct RemovalDialogButtonStyle: ButtonStyle {
     var prominent = true
+    var theme: SectionTheme = .applications
+
+    private var prominentFill: AnyShapeStyle {
+        theme == .applications
+            ? AnyShapeStyle(Color.blue.gradient)
+            : AnyShapeStyle(LinearGradient(colors: [theme.accent, theme.accentDeep], startPoint: .top, endPoint: .bottom))
+    }
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill = prominent ? AnyShapeStyle(Color.blue.gradient) : AnyShapeStyle(AppPalette.selected)
+        let fill: AnyShapeStyle = prominent ? prominentFill : AnyShapeStyle(AppPalette.selected)
         configuration.label
             .font(.system(size: 13, weight: .semibold))
             .padding(.horizontal, 18)
