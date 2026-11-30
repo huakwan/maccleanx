@@ -296,7 +296,7 @@ struct UninstallerView: View {
                 state.requestRemoval()
             }
             .buttonStyle(UninstallButtonStyle())
-            .disabled(selection.items.isEmpty || state.isBusy || state.isEmptyingTrash || state.isCleaningJunk)
+            .disabled(selection.items.isEmpty || state.isBusy || state.isEmptyingTrash || state.isCleaningJunk || state.isRemovingOrphans)
             Text(footerSummary(selection))
                 .font(.caption)
                 .foregroundStyle(AppPalette.secondary)

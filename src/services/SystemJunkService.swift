@@ -3,12 +3,6 @@ import Foundation
 
 struct SystemJunkService: Sendable {
     var homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
-    var applicationFolders: [URL] = [
-        URL(fileURLWithPath: "/Applications", isDirectory: true),
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true),
-        URL(fileURLWithPath: "/System/Applications", isDirectory: true),
-        URL(fileURLWithPath: "/System/Library/CoreServices", isDirectory: true)
-    ]
     var unlockItem: @Sendable (URL) -> Void = { url in
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/chflags")
@@ -25,7 +19,6 @@ struct SystemJunkService: Sendable {
     static var current: Self { Self() }
 
     static let allowedRoots: [String] = JunkCategoryID.allCases.flatMap(\.relativeRoots)
-    static let orphanedRoots: Set<String> = Set(JunkCategoryID.orphanedFiles.relativeRoots)
 
     static let protectedNames: Set<String> = [
         "cloudkit",
@@ -55,61 +48,6 @@ struct SystemJunkService: Sendable {
         "login"
     ]
 
-    static let skipOrphanTerms: [String] = [
-        "apple", "temporary", "btserver", "proapps", "scripteditor", "ilife", "livefsd",
-        "siritoday", "addressbook", "animoji", "appstore", "askpermission", "callhistory",
-        "clouddocs", "diskimages", "dock", "facetime", "fileprovider", "instruments",
-        "knowledge", "mobilesync", "syncservices", "homeenergyd", "icloud", "icdd",
-        "networkserviceproxy", "familycircle", "geoservices", "installation", "passkit",
-        "sharedimagecache", "desktop", "mbuseragent", "swiftpm", "baseband", "coresimulator",
-        "photoslegacyupgrade", "photosupgrade", "siritts", "ipod", "globalpreferences",
-        "apmanalytics", "apmexperiment", "avatarcache", "byhost", "contextstoreagent",
-        "mobilemeaccounts", "mobiledocuments", "mobile", "intentbuilderc", "loginwindow",
-        "momc", "replayd", "sharedfilelist", "clang", "audiocomponent", "csexattrcryptoservice",
-        "livetranscriptionagent", "sandboxhelper", "statuskitagent", "betaenrollmentd",
-        "contentlinkingd", "diagnosticextensionsd", "gamed", "heard", "homed",
-        "itunescloudd", "lldb", "mds", "mediaanalysisd", "metrickitd", "mobiletimerd",
-        "proactived", "ptpcamerad", "studentd", "talagent", "watchlistd", "apptranslocation",
-        "xcrun", "dsstore", "caches", "crashreporter", "trash", "maccleanx", "pearcleaner",
-        "amsdatamigratortool", "arfilecache", "assistant", "chromium", "cloudkit", "webkit",
-        "databases", "diagnostic", "cache", "gamekit", "homebrew", "logi", "microsoft",
-        "mozilla", "firefox", "brave", "safari", "sync", "google", "sentinel", "hexnode",
-        "sentry", "tvappservices", "reminders", "pbs", "notarytool", "differentialprivacy",
-        "storeassetd", "webpush", "storedownloadd", "fsck", "crash", "python", "discrecording",
-        "photossearch", "pylint", "jamf", "scopedbookmarkagent", "anonymous", "identifier",
-        "isolated", "nobackup", "privacypreservingmeasurement", "symbols", "stickersd",
-        "privatecloudcomputed", "tipsd", "controlcenter", "contactsd", "staticcheck",
-        "index", "segment", "sparkle", "summaryevents", "launchdarkly", "identityservicesd",
-        "embeddedbinaryvalidationutility", "aaprofilepicture", "minilauncher", "jna",
-        "automator", "locationaccessstored", "spotlight", "cef", "daemonnameoridentifierhere"
-    ]
-
-    static func pearFormat(_ value: String) -> String {
-        var result = ""
-        result.reserveCapacity(value.count)
-        for scalar in value.unicodeScalars {
-            if CharacterSet.alphanumerics.contains(scalar) {
-                result.unicodeScalars.append(scalar)
-            }
-        }
-        return result.lowercased()
-    }
-
-    static func isUUIDFormatted(_ normalizedName: String) -> Bool {
-        normalizedName.count == 32 && normalizedName.unicodeScalars.allSatisfy { scalar in
-            (scalar.value >= 48 && scalar.value <= 57) ||
-                (scalar.value >= 97 && scalar.value <= 102)
-        }
-    }
-
-    static func isSkippedOrphan(_ url: URL) -> Bool {
-        if isProtected(url) {
-            return true
-        }
-        let normalizedName = pearFormat(url.lastPathComponent)
-        return skipOrphanTerms.contains { normalizedName.contains($0) }
-    }
-
     static func isProtected(_ url: URL) -> Bool {
         let name = url.lastPathComponent.lowercased()
         return protectedNames.contains(name) || protectedWords.contains { name.contains($0) }
@@ -123,33 +61,22 @@ struct SystemJunkService: Sendable {
     }
 
     func isDeletable(_ url: URL) -> Bool {
-        let homePath = homeDirectory.standardizedFileURL.path
+        let homePath = homeDirectory.standardized.path
         guard !homePath.isEmpty,
               !url.pathComponents.contains("..") else {
             return false
         }
 
-        if entryExists(url), !url.hasUnredirectedPath {
+        if url.lstatExists, !url.hasUnredirectedPath {
             return false
         }
 
-        let itemPath = url.standardizedFileURL.path
-        let parentPath = url.deletingLastPathComponent().standardizedFileURL.path
-        let caseInsensitive = !volumeSupportsCaseSensitiveNames(at: homeDirectory)
-
-        let rootPaths = Self.allowedRoots.map {
-            homeDirectory.appendingPathComponent($0, isDirectory: true).standardizedFileURL.path
-        }
-        let isRootItself = rootPaths.contains { rootPath in
-            caseInsensitive ? rootPath.caseInsensitiveCompare(itemPath) == .orderedSame : rootPath == itemPath
-        }
-        if isRootItself {
-            return false
-        }
+        let itemPath = url.standardized.path
+        let caseInsensitive = !homeDirectory.volumeSupportsCaseSensitiveNames
 
         return Self.allowedRoots.contains { root in
             let rootURL = homeDirectory.appendingPathComponent(root, isDirectory: true)
-            let rootPath = rootURL.standardizedFileURL.path
+            let rootPath = rootURL.standardized.path
             let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
             let isInside: Bool
             if caseInsensitive {
@@ -159,25 +86,13 @@ struct SystemJunkService: Sendable {
                 isInside = itemPath.hasPrefix(prefix) && itemPath != rootPath
             }
             guard isInside else { return false }
-            if root == ".Trash" {
-                return true
-            }
-            if Self.orphanedRoots.contains(root) {
-                let isDirectChild = caseInsensitive
-                    ? parentPath.caseInsensitiveCompare(rootPath) == .orderedSame
-                    : parentPath == rootPath
-                return isDirectChild && !Self.isSkippedOrphan(url)
-            }
-            return !Self.isProtected(url)
+            return root == ".Trash" || !Self.isProtected(url)
         }
     }
 
     func scan(runningIdentifiers: Set<String>) -> [JunkCategory] {
-        let installedIdentifiers = installedAppIdentifiers(runningIdentifiers: runningIdentifiers)
-
-        return JunkCategoryID.allCases.map { categoryID in
+        JunkCategoryID.allCases.map { categoryID in
             var items: [JunkItem] = []
-            var seenPaths: Set<String> = []
 
             for root in categoryID.relativeRoots {
                 let rootURL = homeDirectory.appendingPathComponent(root, isDirectory: true)
@@ -191,9 +106,6 @@ struct SystemJunkService: Sendable {
                 }
 
                 for child in children {
-                    let standardizedKey = child.standardizedFileURL.path.lowercased()
-                    guard seenPaths.insert(standardizedKey).inserted else { continue }
-
                     let name = child.lastPathComponent
                     guard name != ".DS_Store",
                           isDeletable(child),
@@ -201,16 +113,7 @@ struct SystemJunkService: Sendable {
                         continue
                     }
 
-                    if categoryID == .orphanedFiles,
-                       isRelatedOrExcludedOrphan(
-                           child,
-                           root: root,
-                           installedIdentifiers: installedIdentifiers
-                       ) {
-                        continue
-                    }
-
-                    let size = measureAllocatedSize(of: child)
+                    let size = child.allocatedDiskSize()
                     guard size > 0 else { continue }
 
                     let isInUse = categoryID == .userCaches &&
@@ -242,124 +145,11 @@ struct SystemJunkService: Sendable {
         }
     }
 
-    private func installedAppIdentifiers(runningIdentifiers: Set<String>) -> Set<String> {
-        var identifiers: Set<String> = []
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .isVolumeKey]
-
-        for folder in applicationFolders where folder.hasUnredirectedPath {
-            guard let enumerator = FileManager.default.enumerator(
-                at: folder,
-                includingPropertiesForKeys: Array(keys),
-                options: [.skipsHiddenFiles],
-                errorHandler: { _, _ in true }
-            ) else {
-                continue
-            }
-
-            for case let url as URL in enumerator {
-                guard let values = try? url.resourceValues(forKeys: keys) else {
-                    enumerator.skipDescendants()
-                    continue
-                }
-                if values.isSymbolicLink == true || values.isVolume == true {
-                    enumerator.skipDescendants()
-                    continue
-                }
-                if url.pathExtension.lowercased() == "app" {
-                    enumerator.skipDescendants()
-                    collectAppIdentifiers(from: url, into: &identifiers)
-                } else if values.isPackage == true {
-                    enumerator.skipDescendants()
-                }
-            }
-        }
-
-        for runningID in runningIdentifiers {
-            let formatted = Self.pearFormat(runningID)
-            if formatted.count >= 5 {
-                identifiers.insert(formatted)
-            }
-        }
-
-        return identifiers
-    }
-
-    private func collectAppIdentifiers(from appURL: URL, into identifiers: inout Set<String>) {
-        let appBaseName = Self.pearFormat(appURL.deletingPathExtension().lastPathComponent)
-        if appBaseName.count >= 5 {
-            identifiers.insert(appBaseName)
-        }
-
-        let infoURL = appURL.appendingPathComponent("Contents/Info.plist")
-        if let info = NSDictionary(contentsOf: infoURL) {
-            for key in ["CFBundleIdentifier", "CFBundleDisplayName", "CFBundleName"] {
-                if let value = info[key] as? String {
-                    let formatted = Self.pearFormat(value)
-                    if formatted.count >= 5 {
-                        identifiers.insert(formatted)
-                    }
-                }
-            }
-        }
-
-        let plugInsURL = appURL.appendingPathComponent("Contents/PlugIns", isDirectory: true)
-        if let plugIns = try? FileManager.default.contentsOfDirectory(
-            at: plugInsURL,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) {
-            for plugin in plugIns where plugin.pathExtension.lowercased() == "appex" {
-                let pluginInfoURL = plugin.appendingPathComponent("Contents/Info.plist")
-                if let pluginInfo = NSDictionary(contentsOf: pluginInfoURL),
-                   let pluginID = pluginInfo["CFBundleIdentifier"] as? String {
-                    let formatted = Self.pearFormat(pluginID)
-                    if formatted.count >= 5 {
-                        identifiers.insert(formatted)
-                    }
-                }
-            }
-        }
-    }
-
-    private func containerBundleIdentifier(at url: URL) -> String? {
-        let metadataURL = url.appendingPathComponent(".com.apple.containermanagerd.metadata.plist")
-        guard let metadata = NSDictionary(contentsOf: metadataURL) else { return nil }
-        return metadata["MCMMetadataIdentifier"] as? String
-    }
-
-    private func isRelatedOrExcludedOrphan(
-        _ url: URL,
-        root: String,
-        installedIdentifiers: Set<String>
-    ) -> Bool {
-        let normalizedName = Self.pearFormat(url.lastPathComponent)
-        let normalizedPath = Self.pearFormat(url.standardizedFileURL.path)
-
-        if root == "Library/Containers",
-           let containerBundleID = containerBundleIdentifier(at: url) {
-            let formattedMeta = Self.pearFormat(containerBundleID)
-            if Self.skipOrphanTerms.contains(where: { formattedMeta.contains($0) }) {
-                return true
-            }
-            if installedIdentifiers.contains(where: { identifier in
-                formattedMeta.contains(identifier) || (formattedMeta.count >= 5 && identifier.contains(formattedMeta))
-            }) {
-                return true
-            }
-        }
-
-        if Self.isUUIDFormatted(normalizedName) {
-            return true
-        }
-
-        return installedIdentifiers.contains { normalizedPath.contains($0) }
-    }
-
     func clean(_ plan: JunkCleanPlan) -> JunkCleanReport {
         let trashURL = homeDirectory.appendingPathComponent(".Trash", isDirectory: true)
-        let trashPath = trashURL.standardizedFileURL.path
+        let trashPath = trashURL.standardized.path
         let trashPrefix = trashPath.hasSuffix("/") ? trashPath : trashPath + "/"
-        let caseInsensitive = !volumeSupportsCaseSensitiveNames(at: homeDirectory)
+        let caseInsensitive = !homeDirectory.volumeSupportsCaseSensitiveNames
 
         var freedBytes: Int64 = 0
         var cleanedCount = 0
@@ -372,7 +162,7 @@ struct SystemJunkService: Sendable {
                 continue
             }
 
-            let itemPath = item.url.standardizedFileURL.path
+            let itemPath = item.url.standardized.path
             let isInTrash = caseInsensitive
                 ? itemPath.lowercased().hasPrefix(trashPrefix.lowercased())
                 : itemPath.hasPrefix(trashPrefix)
@@ -390,7 +180,7 @@ struct SystemJunkService: Sendable {
                 }
             }
 
-            if didRemove && !entryExists(item.url) {
+            if didRemove && !item.url.lstatExists {
                 cleanedCount += 1
                 freedBytes += item.size
             } else {
@@ -400,8 +190,19 @@ struct SystemJunkService: Sendable {
 
         return JunkCleanReport(freedBytes: freedBytes, cleanedCount: cleanedCount, failedCount: failedCount)
     }
+}
 
-    private func measureAllocatedSize(of root: URL) -> Int64 {
+extension URL {
+    var lstatExists: Bool {
+        var st = stat()
+        return lstat(path, &st) == 0
+    }
+
+    var volumeSupportsCaseSensitiveNames: Bool {
+        (try? resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) ?? false
+    }
+
+    func allocatedDiskSize() -> Int64 {
         let keys: Set<URLResourceKey> = [
             .isDirectoryKey,
             .isSymbolicLinkKey,
@@ -409,7 +210,7 @@ struct SystemJunkService: Sendable {
             .fileAllocatedSizeKey,
             .fileSizeKey
         ]
-        guard let rootValues = try? root.resourceValues(forKeys: keys),
+        guard let rootValues = try? resourceValues(forKeys: keys),
               rootValues.isSymbolicLink != true else {
             return 0
         }
@@ -418,7 +219,7 @@ struct SystemJunkService: Sendable {
         }
 
         guard let enumerator = FileManager.default.enumerator(
-            at: root,
+            at: self,
             includingPropertiesForKeys: Array(keys),
             options: [],
             errorHandler: { _, _ in true }
@@ -440,14 +241,5 @@ struct SystemJunkService: Sendable {
 
     private func allocatedBytes(from values: URLResourceValues) -> Int64 {
         Int64(max(0, values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? values.fileSize ?? 0))
-    }
-
-    private func entryExists(_ url: URL) -> Bool {
-        var st = stat()
-        return lstat(url.path, &st) == 0
-    }
-
-    private func volumeSupportsCaseSensitiveNames(at url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) ?? false
     }
 }

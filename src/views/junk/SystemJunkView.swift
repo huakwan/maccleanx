@@ -1,8 +1,11 @@
 import AppKit
 import SwiftUI
 
+private typealias LocalState<Value> = SwiftUI.State<Value>
+
 struct SystemJunkView: View {
     @ObservedObject var state: AppState
+    @LocalState private var itemSearch = ""
     private let theme = SectionTheme.systemJunk
 
     var body: some View {
@@ -35,6 +38,9 @@ struct SystemJunkView: View {
         .padding(.horizontal, 26)
         .padding(.top, 33)
         .padding(.bottom, 22)
+        .onChange(of: state.focusedJunkCategoryID) { _, _ in
+            itemSearch = ""
+        }
         .sheet(item: $state.junkCleanConfirmation) { plan in
             JunkCleanConfirmationSheet(plan: plan) {
                 state.junkCleanConfirmation = nil
@@ -266,6 +272,11 @@ struct SystemJunkView: View {
 
     private var categoryDetails: some View {
         let category = state.focusedJunkCategory
+        let query = itemSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visibleItems = category.filteredItems(matching: query)
+        let summarySuffix = query.isEmpty
+            ? ""
+            : " · Showing \(visibleItems.count) of \(category.items.count)"
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
@@ -284,10 +295,14 @@ struct SystemJunkView: View {
                         .foregroundStyle(theme.secondary)
                 }
 
-                Spacer()
+                Spacer(minLength: 12)
+
+                if !category.items.isEmpty {
+                    itemSearchField
+                }
             }
 
-            Text("\(formattedSize(category.selectedSize)) of \(formattedSize(category.totalSize)) selected")
+            Text("\(formattedSize(category.selectedSize)) of \(formattedSize(category.totalSize)) selected\(summarySuffix)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(theme.secondary)
 
@@ -315,10 +330,17 @@ struct SystemJunkView: View {
                     description: Text("No items found in \(category.id.title.lowercased()).")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if visibleItems.isEmpty {
+                ContentUnavailableView(
+                    "No Matches",
+                    systemImage: "magnifyingglass",
+                    description: Text("Try a different file name or folder path.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 6) {
-                        ForEach(category.items) { item in
+                        ForEach(visibleItems) { item in
                             itemRow(item, in: category.id)
                         }
                     }
@@ -328,6 +350,34 @@ struct SystemJunkView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var itemSearchField: some View {
+        let prompt = Text("Filter items").foregroundStyle(theme.secondary.opacity(0.55))
+        return HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(theme.secondary.opacity(0.7))
+                .accessibilityHidden(true)
+            TextField("Filter items", text: $itemSearch, prompt: prompt)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+            if !itemSearch.isEmpty {
+                Button {
+                    itemSearch = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.secondary.opacity(0.7))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear filter")
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .frame(minWidth: 150, idealWidth: 185, maxWidth: 200)
+        .background(AppPalette.control, in: RoundedRectangle(cornerRadius: 7))
     }
 
     private func itemRow(_ item: JunkItem, in categoryID: JunkCategoryID) -> some View {
@@ -393,7 +443,7 @@ struct SystemJunkView: View {
                 state.requestCleanSystemJunk()
             }
             .buttonStyle(UninstallButtonStyle(theme: theme))
-            .disabled(count == 0 || state.isJunkBusy || state.isEmptyingTrash || state.isRemoving)
+            .disabled(count == 0 || state.isJunkBusy || state.isEmptyingTrash || state.isRemoving || state.isRemovingOrphans)
 
             Text(count == 0
                  ? "Select junk items to clean permanently"
@@ -473,7 +523,6 @@ private extension JunkCategoryID {
         case .developerCaches: Color(red: 0.54, green: 0.36, blue: 0.90)
         case .mlModelCaches: Color(red: 0.85, green: 0.42, blue: 0.17)
         case .mailAttachments: Color(red: 0.17, green: 0.61, blue: 0.77)
-        case .orphanedFiles: Color(red: 0.90, green: 0.62, blue: 0.18)
         case .trash: Color(red: 0.88, green: 0.31, blue: 0.37)
         }
     }

@@ -45,12 +45,24 @@ struct SectionTheme: Equatable {
         accentDeep: Color(red: 21.0 / 255, green: 140.0 / 255, blue: 102.0 / 255),
         secondary: Color(red: 0.72, green: 0.90, blue: 0.84)
     )
+
+    static let orphanedFiles = SectionTheme(
+        backgroundStart: Color(red: 22.0 / 255, green: 18.0 / 255, blue: 74.0 / 255),
+        backgroundEnd: Color(red: 85.0 / 255, green: 60.0 / 255, blue: 200.0 / 255),
+        backgroundGlow: Color(red: 150.0 / 255, green: 130.0 / 255, blue: 255.0 / 255),
+        sidebarTop: Color(red: 14.0 / 255, green: 11.0 / 255, blue: 48.0 / 255),
+        sidebarBottom: Color(red: 47.0 / 255, green: 32.0 / 255, blue: 115.0 / 255),
+        accent: Color(red: 150.0 / 255, green: 130.0 / 255, blue: 255.0 / 255),
+        accentDeep: Color(red: 85.0 / 255, green: 60.0 / 255, blue: 200.0 / 255),
+        secondary: Color(red: 0.80, green: 0.78, blue: 0.96)
+    )
 }
 
 extension SidebarSection {
     var theme: SectionTheme {
         switch self {
         case .systemJunk: .systemJunk
+        case .orphanedFiles: .orphanedFiles
         case .applications: .applications
         }
     }
@@ -69,8 +81,14 @@ struct MainSplitView: View {
                 switch state.selectedSection {
                 case .systemJunk:
                     SystemJunkView(state: state)
+                case .orphanedFiles:
+                    OrphanedFilesView(state: state)
                 case .applications:
                     UninstallerView(state: state)
+                        .task {
+                            guard !state.hasScanned else { return }
+                            await state.refresh()
+                        }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -79,7 +97,6 @@ struct MainSplitView: View {
         .foregroundStyle(.white)
         .tint(activeTheme.accent)
         .ignoresSafeArea(.container, edges: .top)
-        .task { await state.refresh() }
         .task { await state.monitorStorage() }
     }
 
@@ -102,7 +119,7 @@ struct MainSplitView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 23) {
-            Text("MacCleanX")
+            Text("Mac Clean X")
                 .font(.system(size: 20, weight: .semibold))
                 .padding(.horizontal, 8)
 

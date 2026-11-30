@@ -4,6 +4,7 @@ import SwiftUI
 
 enum SidebarSection: String, CaseIterable, Identifiable {
     case systemJunk
+    case orphanedFiles
     case applications
 
     var id: Self { self }
@@ -11,6 +12,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .systemJunk: "System Junk"
+        case .orphanedFiles: "Orphaned Files"
         case .applications: "Applications"
         }
     }
@@ -18,6 +20,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .systemJunk: "sparkles"
+        case .orphanedFiles: "folder.badge.questionmark"
         case .applications: "shippingbox"
         }
     }
@@ -28,8 +31,9 @@ final class AppState: ObservableObject {
     private let inventory = ApplicationInventory.current
     private let storageService = SystemStorageService.current
     private let junkService = SystemJunkService.current
+    private let orphanedService = OrphanedFilesService.current
 
-    @Published var selectedSection: SidebarSection = .applications
+    @Published var selectedSection: SidebarSection = .systemJunk
 
     @Published private(set) var apps: [InstalledApplication] = []
     @Published private var selections: [URL: ApplicationSelection] = [:]
@@ -49,6 +53,12 @@ final class AppState: ObservableObject {
     @Published var focusedJunkCategoryID: JunkCategoryID = .userCaches
     @Published var junkCleanConfirmation: JunkCleanPlan?
 
+    @Published private(set) var orphanedFiles: [OrphanedFile] = []
+    @Published private(set) var orphanedStage: OrphanedStage = .intro
+    @Published private(set) var isScanningOrphans = false
+    @Published private(set) var isRemovingOrphans = false
+    @Published var orphanedRemovalConfirmation: OrphanedRemovalPlan?
+
     @Published private(set) var diskSpace: DiskSpaceInfo?
     @Published private(set) var trashStatus: TrashStatus = .loading
     @Published private(set) var isEmptyingTrash = false
@@ -62,8 +72,25 @@ final class AppState: ObservableObject {
 
     var isBusy: Bool { isScanning || isRemoving }
     var isJunkBusy: Bool { isScanningJunk || isCleaningJunk }
+    var isOrphanBusy: Bool { isScanningOrphans || isRemovingOrphans }
     var focusedApp: InstalledApplication? { apps.first { $0.id == focusedAppID } }
     var estimatedSize: Int64 { apps.reduce(0) { $0 + $1.totalSize } }
+
+    var orphanedTotalSize: Int64 {
+        orphanedFiles.reduce(0) { $0 + $1.size }
+    }
+
+    var orphanedSelectedCount: Int {
+        orphanedFiles.filter(\.isSelected).count
+    }
+
+    var orphanedSelectedSize: Int64 {
+        orphanedFiles.filter(\.isSelected).reduce(0) { $0 + $1.size }
+    }
+
+    var orphanedRemovalPlan: OrphanedRemovalPlan {
+        OrphanedRemovalPlan(items: orphanedFiles.filter(\.isSelected))
+    }
 
     var focusedJunkCategory: JunkCategory {
         junkCategories.first { $0.id == focusedJunkCategoryID } ?? JunkCategory(id: focusedJunkCategoryID, items: [])
@@ -138,16 +165,7 @@ final class AppState: ObservableObject {
         junkCleanConfirmation = nil
         isScanningJunk = true
 
-        let runningIdentifiers = Set(
-            NSWorkspace.shared.runningApplications
-                .filter { !$0.isTerminated }
-                .flatMap { app -> [String] in
-                    [app.bundleIdentifier, app.localizedName]
-                        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-                        .filter { !$0.isEmpty }
-                }
-        )
-
+        let runningIdentifiers = currentRunningIdentifiers()
         let junkService = self.junkService
         junkCategories = await Task.detached(priority: .userInitiated) {
             junkService.scan(runningIdentifiers: runningIdentifiers)
@@ -178,7 +196,7 @@ final class AppState: ObservableObject {
     }
 
     func requestCleanSystemJunk() {
-        guard !isJunkBusy, !isEmptyingTrash, !isRemoving else { return }
+        guard !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans else { return }
         let plan = junkCleanPlan
         guard !plan.items.isEmpty else { return }
         junkCleanConfirmation = plan
@@ -186,7 +204,7 @@ final class AppState: ObservableObject {
 
     func confirmCleanSystemJunk(_ plan: JunkCleanPlan) async {
         guard junkCleanConfirmation?.id == plan.id,
-              !isJunkBusy, !isEmptyingTrash, !isRemoving else {
+              !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans else {
             return
         }
         junkCleanConfirmation = nil
@@ -198,10 +216,7 @@ final class AppState: ObservableObject {
         }.value
 
         for categoryIndex in junkCategories.indices {
-            junkCategories[categoryIndex].items.removeAll { item in
-                var st = stat()
-                return lstat(item.url.path, &st) != 0
-            }
+            junkCategories[categoryIndex].items.removeAll { !$0.url.lstatExists }
         }
 
         await refreshStorage(forceTrashScan: true)
@@ -211,6 +226,70 @@ final class AppState: ObservableObject {
 
     func dismissJunkDone() {
         junkStage = .results
+    }
+
+    func scanOrphanedFiles() async {
+        guard !isOrphanBusy else { return }
+        orphanedRemovalConfirmation = nil
+        isScanningOrphans = true
+
+        let runningIdentifiers = currentRunningIdentifiers()
+        let orphanedService = self.orphanedService
+        orphanedFiles = await Task.detached(priority: .userInitiated) {
+            orphanedService.scan(runningIdentifiers: runningIdentifiers)
+        }.value
+        orphanedStage = .results
+        isScanningOrphans = false
+    }
+
+    func setOrphanSelected(_ itemURL: URL, selected: Bool) {
+        guard !isOrphanBusy,
+              let index = orphanedFiles.firstIndex(where: { $0.url == itemURL }) else {
+            return
+        }
+        orphanedFiles[index].isSelected = selected
+    }
+
+    func requestRemoveOrphanedFiles() {
+        guard !isOrphanBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk else { return }
+        let plan = orphanedRemovalPlan
+        guard !plan.items.isEmpty else { return }
+        orphanedRemovalConfirmation = plan
+    }
+
+    func confirmRemoveOrphanedFiles(_ plan: OrphanedRemovalPlan) async {
+        guard orphanedRemovalConfirmation?.id == plan.id,
+              !isOrphanBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk else {
+            return
+        }
+        orphanedRemovalConfirmation = nil
+        isRemovingOrphans = true
+
+        let orphanedService = self.orphanedService
+        let report = await Task.detached(priority: .userInitiated) {
+            orphanedService.remove(plan)
+        }.value
+
+        orphanedFiles.removeAll { !$0.url.lstatExists }
+        await refreshStorage(forceTrashScan: true)
+        orphanedStage = .done(report)
+        isRemovingOrphans = false
+    }
+
+    func dismissOrphanedDone() {
+        orphanedStage = .results
+    }
+
+    private func currentRunningIdentifiers() -> Set<String> {
+        Set(
+            NSWorkspace.shared.runningApplications
+                .filter { !$0.isTerminated }
+                .flatMap { app -> [String] in
+                    [app.bundleIdentifier, app.localizedName]
+                        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                        .filter { !$0.isEmpty }
+                }
+        )
     }
 
     func monitorStorage() async {
@@ -251,7 +330,7 @@ final class AppState: ObservableObject {
     }
 
     func handleEmptyTrashTap() {
-        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, trashStatus.hasItems else { return }
+        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, trashStatus.hasItems else { return }
 
         if isConfirmingEmptyTrash {
             confirmResetTask?.cancel()
@@ -271,7 +350,7 @@ final class AppState: ObservableObject {
     }
 
     private func emptyTrash() async {
-        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk else { return }
+        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans else { return }
         isEmptyingTrash = true
         emptyNoteResetTask?.cancel()
         emptyNoteResetTask = nil
@@ -299,7 +378,7 @@ final class AppState: ObservableObject {
     }
 
     private func remove(_ plan: RemovalPlan) async {
-        guard !isBusy, !isEmptyingTrash, !isCleaningJunk, report == nil, !plan.items.isEmpty else { return }
+        guard !isBusy, !isEmptyingTrash, !isCleaningJunk, !isRemovingOrphans, report == nil, !plan.items.isEmpty else { return }
         confirmation = nil
         isRemoving = true
         let uninstaller = ApplicationUninstaller(inventory: inventory)

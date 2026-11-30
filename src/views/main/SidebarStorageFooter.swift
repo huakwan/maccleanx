@@ -31,7 +31,7 @@ struct SidebarStorageFooter: View {
 
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("\(formattedSize(disk.availableBytes)) free of \(formattedSize(disk.totalBytes))")
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 10))
                     .monospacedDigit()
                     .foregroundStyle(AppPalette.secondary)
                     .lineLimit(1)
@@ -76,7 +76,7 @@ struct SidebarStorageFooter: View {
                         .font(.system(size: 13, weight: .semibold))
 
                     Text(trashSubtitle)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 10))
                         .monospacedDigit()
                         .foregroundStyle(AppPalette.secondary)
                         .lineLimit(1)
@@ -90,7 +90,7 @@ struct SidebarStorageFooter: View {
                         .controlSize(.small)
                 } else {
                     let canEmpty = state.trashStatus.hasItems &&
-                        !state.isRemoving && !state.isEmptyingTrash && !state.isCleaningJunk
+                        !state.isRemoving && !state.isEmptyingTrash && !state.isCleaningJunk && !state.isRemovingOrphans
                     Button(state.isConfirmingEmptyTrash ? "Sure?" : "Empty") {
                         state.handleEmptyTrashTap()
                     }
