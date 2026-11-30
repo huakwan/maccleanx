@@ -20,6 +20,9 @@ version="$(tr -d '[:space:]' < VERSION)"
 architecture="$(uname -m)"
 plist="$bundle/Contents/Info.plist"
 binary="$bundle/Contents/MacOS/$executable"
+icon_name="MacCleanX.icns"
+icon_source="resources/$icon_name"
+bundle_resources="$bundle/Contents/Resources"
 swift_sources=(src/**/*.swift)
 
 if [[ "$executable" == "MacCleanXDev" ]]; then
@@ -32,6 +35,7 @@ if [[ "$executable" == "MacCleanXDev" ]]; then
     host_digest="$(source_digest "${host_sources[@]}")"
     if [[ -x "$binary" && -f "$plist" ]] &&
         [[ "$(plutil -extract MacCleanXDevHostDigest raw "$plist" 2>/dev/null)" == "$host_digest" ]] &&
+        cmp -s "$icon_source" "$bundle_resources/$icon_name" &&
         lipo -verify_arch "$architecture" "$binary" &&
         codesign --verify --strict "$bundle"; then
         echo "Reusing $bundle"
@@ -55,11 +59,13 @@ if [[ "$executable" == "MacCleanXDev" ]]; then
     <key>MacCleanXDevSourceDigest</key><string>$source_checksum</string>"
 fi
 
-mkdir -p "$bundle/Contents/MacOS" build/module-cache
+mkdir -p "$bundle/Contents/MacOS" "$bundle_resources" build/module-cache
 
 xcrun --sdk macosx swiftc -module-cache-path "$PWD/build/module-cache" \
     -target "${architecture}-apple-macosx14.0" -sdk "$(xcrun --show-sdk-path)" \
     "${build_flags[@]}" "${swift_sources[@]}" -o "$binary"
+
+cp "$icon_source" "$bundle_resources/$icon_name"
 
 cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -70,6 +76,7 @@ cat > "$plist" <<PLIST
     <key>CFBundleIdentifier</key><string>$bundle_id</string>
     <key>CFBundleName</key><string>$display_name</string>
     <key>CFBundleDisplayName</key><string>$display_name</string>
+    <key>CFBundleIconFile</key><string>$icon_name</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundlePackageType</key><string>APPL</string>
