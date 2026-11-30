@@ -56,6 +56,17 @@ struct SectionTheme: Equatable {
         accentDeep: Color(red: 85.0 / 255, green: 60.0 / 255, blue: 200.0 / 255),
         secondary: Color(red: 0.80, green: 0.78, blue: 0.96)
     )
+
+    static let homebrew = SectionTheme(
+        backgroundStart: Color(red: 52.0 / 255, green: 32.0 / 255, blue: 8.0 / 255),
+        backgroundEnd: Color(red: 176.0 / 255, green: 102.0 / 255, blue: 18.0 / 255),
+        backgroundGlow: Color(red: 245.0 / 255, green: 176.0 / 255, blue: 65.0 / 255),
+        sidebarTop: Color(red: 34.0 / 255, green: 20.0 / 255, blue: 5.0 / 255),
+        sidebarBottom: Color(red: 94.0 / 255, green: 54.0 / 255, blue: 10.0 / 255),
+        accent: Color(red: 251.0 / 255, green: 191.0 / 255, blue: 84.0 / 255),
+        accentDeep: Color(red: 204.0 / 255, green: 118.0 / 255, blue: 22.0 / 255),
+        secondary: Color(red: 0.96, green: 0.87, blue: 0.74)
+    )
 }
 
 extension SidebarSection {
@@ -64,6 +75,7 @@ extension SidebarSection {
         case .systemJunk: .systemJunk
         case .orphanedFiles: .orphanedFiles
         case .applications: .applications
+        case .homebrew: .homebrew
         }
     }
 }
@@ -89,6 +101,12 @@ struct MainSplitView: View {
                             guard !state.hasScanned else { return }
                             await state.refresh()
                         }
+                case .homebrew:
+                    HomebrewView(state: state)
+                        .task {
+                            guard !state.hasLoadedHomebrew else { return }
+                            await state.refreshHomebrew()
+                        }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -98,6 +116,19 @@ struct MainSplitView: View {
         .tint(activeTheme.accent)
         .ignoresSafeArea(.container, edges: .top)
         .task { await state.monitorStorage() }
+        .alert(
+            "Operation in Progress",
+            isPresented: Binding(
+                get: { state.navigationBlockedMessage != nil },
+                set: { if !$0 { state.navigationBlockedMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {
+                state.navigationBlockedMessage = nil
+            }
+        } message: {
+            Text(state.navigationBlockedMessage ?? "")
+        }
     }
 
     private var mainBackground: some View {
@@ -127,7 +158,7 @@ struct MainSplitView: View {
                 ForEach(SidebarSection.allCases) { section in
                     let isSelected = state.selectedSection == section
                     Button {
-                        state.selectedSection = section
+                        state.selectSection(section)
                     } label: {
                         Label {
                             Text(section.title)

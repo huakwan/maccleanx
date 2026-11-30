@@ -6,6 +6,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case systemJunk
     case orphanedFiles
     case applications
+    case homebrew
 
     var id: Self { self }
 
@@ -14,6 +15,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .systemJunk: "System Junk"
         case .orphanedFiles: "Orphaned Files"
         case .applications: "Applications"
+        case .homebrew: "Homebrew"
         }
     }
 
@@ -22,6 +24,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .systemJunk: "sparkles"
         case .orphanedFiles: "folder.badge.questionmark"
         case .applications: "shippingbox"
+        case .homebrew: "mug"
         }
     }
 }
@@ -32,8 +35,10 @@ final class AppState: ObservableObject {
     private let storageService = SystemStorageService.current
     private let junkService = SystemJunkService.current
     private let orphanedService = OrphanedFilesService.current
+    private let homebrewService = HomebrewService.current
 
     @Published var selectedSection: SidebarSection = .systemJunk
+    @Published var navigationBlockedMessage: String?
 
     @Published private(set) var apps: [InstalledApplication] = []
     @Published private var selections: [URL: ApplicationSelection] = [:]
@@ -59,6 +64,23 @@ final class AppState: ObservableObject {
     @Published private(set) var isRemovingOrphans = false
     @Published var orphanedRemovalConfirmation: OrphanedRemovalPlan?
 
+    @Published var selectedHomebrewTab: HomebrewTab = .maintenance
+    @Published private(set) var homebrewStatus: HomebrewStatusSnapshot?
+    @Published private(set) var hasLoadedHomebrew = false
+    @Published private(set) var isLoadingHomebrew = false
+    @Published private(set) var isPreviewingHomebrewCleanup = false
+    @Published private(set) var homebrewActiveOperation: String?
+    @Published private(set) var homebrewCLISession: HomebrewCLISession?
+    @Published private(set) var homebrewDoctorReport: HomebrewDoctorReport?
+    @Published private(set) var homebrewLastResult: HomebrewCommandResult?
+    @Published private(set) var homebrewCatalog: [HomebrewCatalogPackage] = []
+    @Published private(set) var isLoadingHomebrewCatalog = false
+    @Published private(set) var homebrewCatalogError: String?
+    @Published var homebrewCleanupPruneAll = false
+    @Published var homebrewCleanupConfirmation: HomebrewCleanupConfirmation?
+    @Published var homebrewUninstallConfirmation: HomebrewCatalogPackage?
+    @Published var homebrewUntapConfirmation: HomebrewTap?
+
     @Published private(set) var diskSpace: DiskSpaceInfo?
     @Published private(set) var trashStatus: TrashStatus = .loading
     @Published private(set) var isEmptyingTrash = false
@@ -69,10 +91,80 @@ final class AppState: ObservableObject {
     private var isMeasuringTrash = false
     private var confirmResetTask: Task<Void, Never>?
     private var emptyNoteResetTask: Task<Void, Never>?
+    private var appScanTask: Task<[InstalledApplication], Never>?
+    private var junkScanTask: Task<[JunkCategory], Never>?
+    private var orphanScanTask: Task<[OrphanedFile], Never>?
+    private var homebrewLoadTask: Task<HomebrewStatusSnapshot, Never>?
+    private var homebrewCleanupPreviewTask: Task<HomebrewCleanupPreview, Never>?
+    private var homebrewCatalogTask: Task<[HomebrewCatalogPackage], Error>?
 
     var isBusy: Bool { isScanning || isRemoving }
     var isJunkBusy: Bool { isScanningJunk || isCleaningJunk }
     var isOrphanBusy: Bool { isScanningOrphans || isRemovingOrphans }
+    var isHomebrewBusy: Bool {
+        isLoadingHomebrew
+            || isPreviewingHomebrewCleanup
+            || homebrewActiveOperation != nil
+            || (homebrewCLISession?.isFinished == false)
+    }
+
+    var activeInProgressMessage: String? {
+        if isRemoving {
+            return "Uninstalling applications is in progress. Please wait until it finishes before switching sections."
+        }
+        if isCleaningJunk {
+            return "Cleaning System Junk is in progress. Please wait until it finishes before switching sections."
+        }
+        if isRemovingOrphans {
+            return "Moving orphaned files to Trash is in progress. Please wait until it finishes before switching sections."
+        }
+        if homebrewActiveOperation != nil || (homebrewCLISession?.isFinished == false) {
+            return "A Homebrew command is currently running. Please wait until it finishes before switching sections."
+        }
+        return nil
+    }
+
+    func selectSection(_ section: SidebarSection) {
+        guard section != selectedSection else { return }
+        if let message = activeInProgressMessage {
+            navigationBlockedMessage = message
+            return
+        }
+        cancelLoadingTasks(for: selectedSection)
+        selectedSection = section
+    }
+
+    private func cancelLoadingTasks(for section: SidebarSection) {
+        switch section {
+        case .applications:
+            appScanTask?.cancel()
+            appScanTask = nil
+            isScanning = false
+        case .systemJunk:
+            junkScanTask?.cancel()
+            junkScanTask = nil
+            isScanningJunk = false
+        case .orphanedFiles:
+            orphanScanTask?.cancel()
+            orphanScanTask = nil
+            isScanningOrphans = false
+        case .homebrew:
+            homebrewLoadTask?.cancel()
+            homebrewLoadTask = nil
+            homebrewCleanupPreviewTask?.cancel()
+            homebrewCleanupPreviewTask = nil
+            homebrewCatalogTask?.cancel()
+            homebrewCatalogTask = nil
+            isLoadingHomebrew = false
+            isPreviewingHomebrewCleanup = false
+            isLoadingHomebrewCatalog = false
+        }
+    }
+    var homebrewOutdatedByID: [String: HomebrewOutdatedPackage] {
+        Dictionary(
+            uniqueKeysWithValues: (homebrewStatus?.outdated ?? []).map { ($0.id, $0) }
+        )
+    }
     var focusedApp: InstalledApplication? { apps.first { $0.id == focusedAppID } }
     var estimatedSize: Int64 { apps.reduce(0) { $0 + $1.totalSize } }
 
@@ -138,8 +230,10 @@ final class AppState: ObservableObject {
     func refresh() async {
         guard !isBusy else { return }
         isScanning = true
-        await loadInventory()
-        hasScanned = true
+        let completed = await loadInventory()
+        if completed {
+            hasScanned = true
+        }
         isScanning = false
     }
 
@@ -167,9 +261,20 @@ final class AppState: ObservableObject {
 
         let runningIdentifiers = currentRunningIdentifiers()
         let junkService = self.junkService
-        junkCategories = await Task.detached(priority: .userInitiated) {
+        let task = Task.detached(priority: .userInitiated) {
             junkService.scan(runningIdentifiers: runningIdentifiers)
-        }.value
+        }
+        junkScanTask = task
+        let scanned = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled, junkScanTask != nil else {
+            return
+        }
+        junkScanTask = nil
+        junkCategories = scanned
         junkStage = .results
         isScanningJunk = false
     }
@@ -235,9 +340,20 @@ final class AppState: ObservableObject {
 
         let runningIdentifiers = currentRunningIdentifiers()
         let orphanedService = self.orphanedService
-        orphanedFiles = await Task.detached(priority: .userInitiated) {
+        let task = Task.detached(priority: .userInitiated) {
             orphanedService.scan(runningIdentifiers: runningIdentifiers)
-        }.value
+        }
+        orphanScanTask = task
+        let scanned = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled, orphanScanTask != nil else {
+            return
+        }
+        orphanScanTask = nil
+        orphanedFiles = scanned
         orphanedStage = .results
         isScanningOrphans = false
     }
@@ -278,6 +394,345 @@ final class AppState: ObservableObject {
 
     func dismissOrphanedDone() {
         orphanedStage = .results
+    }
+
+    // MARK: - Homebrew
+
+    func refreshHomebrew() async {
+        guard !isHomebrewBusy else { return }
+        isLoadingHomebrew = true
+        let homebrewService = self.homebrewService
+        let pruneAll = self.homebrewCleanupPruneAll
+        let task = Task.detached(priority: .userInitiated) {
+            await Self.loadHomebrewSnapshot(service: homebrewService, pruneAll: pruneAll)
+        }
+        homebrewLoadTask = task
+        let snapshot = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled, homebrewLoadTask != nil else {
+            return
+        }
+        homebrewLoadTask = nil
+        homebrewStatus = snapshot
+        hasLoadedHomebrew = true
+        syncHomebrewCatalogInstalledState(with: snapshot)
+        isLoadingHomebrew = false
+    }
+
+    func loadHomebrewCatalog(force: Bool = false) async {
+        guard !isLoadingHomebrewCatalog else { return }
+        if !force, !homebrewCatalog.isEmpty { return }
+        isLoadingHomebrewCatalog = true
+        homebrewCatalogError = nil
+
+        let homebrewService = self.homebrewService
+        let installedFormulae = homebrewStatus?.installedFormulae ?? []
+        let installedCasks = homebrewStatus?.installedCasks ?? []
+
+        let task = Task.detached(priority: .userInitiated) {
+            try await homebrewService.fetchCatalog(
+                installedFormulae: installedFormulae,
+                installedCasks: installedCasks
+            )
+        }
+        homebrewCatalogTask = task
+
+        do {
+            let loaded = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            guard !Task.isCancelled, !task.isCancelled, homebrewCatalogTask != nil else {
+                return
+            }
+            homebrewCatalogTask = nil
+            homebrewCatalog = loaded
+        } catch {
+            guard !Task.isCancelled, !task.isCancelled, homebrewCatalogTask != nil else {
+                return
+            }
+            homebrewCatalogTask = nil
+            homebrewCatalogError = "Could not load Homebrew catalog (\(error.localizedDescription))."
+        }
+        isLoadingHomebrewCatalog = false
+    }
+
+    func runHomebrewUpdate() async {
+        await performHomebrewOperation(title: "Updating Homebrew", command: "brew update") { service, onOutput in
+            service.updateBrew(onOutput: onOutput)
+        }
+    }
+
+    func runHomebrewUpgradeAll() async {
+        await performHomebrewOperation(title: "Upgrading Outdated Packages", command: "brew upgrade") { service, onOutput in
+            service.upgradeAll(onOutput: onOutput)
+        }
+    }
+
+    func runHomebrewUpgrade(_ package: HomebrewOutdatedPackage) async {
+        let cmd = package.kind == .cask ? "brew upgrade --cask \(package.name)" : "brew upgrade \(package.name)"
+        await performHomebrewOperation(title: "Upgrading \(package.name)", command: cmd) { service, onOutput in
+            service.upgradePackage(package, onOutput: onOutput)
+        }
+    }
+
+    func runHomebrewDoctor() async {
+        guard !isHomebrewBusy else { return }
+        let sessionID = UUID()
+        homebrewActiveOperation = "Running brew doctor…"
+        homebrewCLISession = HomebrewCLISession(
+            id: sessionID,
+            title: "Running Homebrew Doctor",
+            command: "brew doctor",
+            output: "",
+            isRunning: true,
+            exitCode: nil,
+            isRefreshingStatus: false
+        )
+
+        let homebrewService = self.homebrewService
+        let onOutput: HomebrewService.OutputHandler = { [weak self] chunk in
+            Task { @MainActor [weak self] in
+                self?.appendHomebrewCLIOutput(chunk, sessionID: sessionID)
+            }
+        }
+
+        let (report, result) = await Task.detached(priority: .userInitiated) {
+            homebrewService.runDoctor(onOutput: onOutput)
+        }.value
+
+        homebrewDoctorReport = report
+        homebrewLastResult = result
+        if var session = homebrewCLISession, session.id == sessionID {
+            if session.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !result.combinedOutput.isEmpty {
+                session.output = result.combinedOutput
+            }
+            session.exitCode = result.exitCode
+            session.isRunning = false
+            session.isRefreshingStatus = false
+            homebrewCLISession = session
+        }
+        homebrewActiveOperation = nil
+    }
+
+    func refreshHomebrewCleanupPreview() async {
+        guard !isHomebrewBusy, let current = homebrewStatus, current.environment != nil else { return }
+        isPreviewingHomebrewCleanup = true
+        let homebrewService = self.homebrewService
+        let pruneAll = self.homebrewCleanupPruneAll
+        let task = Task.detached(priority: .userInitiated) {
+            homebrewService.previewCleanup(pruneAll: pruneAll)
+        }
+        homebrewCleanupPreviewTask = task
+        let preview = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled, homebrewCleanupPreviewTask != nil else {
+            return
+        }
+        homebrewCleanupPreviewTask = nil
+        homebrewStatus = HomebrewStatusSnapshot(
+            environment: current.environment,
+            installedFormulae: current.installedFormulae,
+            installedCasks: current.installedCasks,
+            outdated: current.outdated,
+            taps: current.taps,
+            cleanupPreview: preview
+        )
+        isPreviewingHomebrewCleanup = false
+    }
+
+    func requestHomebrewCleanup() {
+        guard !isHomebrewBusy else { return }
+        homebrewCleanupConfirmation = HomebrewCleanupConfirmation(
+            pruneAll: homebrewCleanupPruneAll,
+            preview: homebrewStatus?.cleanupPreview
+        )
+    }
+
+    func confirmHomebrewCleanup(_ confirmation: HomebrewCleanupConfirmation) async {
+        guard homebrewCleanupConfirmation?.id == confirmation.id, !isHomebrewBusy else { return }
+        homebrewCleanupConfirmation = nil
+        let cmd = confirmation.pruneAll ? "brew cleanup --prune=all" : "brew cleanup"
+        await performHomebrewOperation(title: "Running Homebrew Cleanup", command: cmd, refreshDisk: true) { service, onOutput in
+            service.runCleanup(pruneAll: confirmation.pruneAll, onOutput: onOutput)
+        }
+    }
+
+    func installHomebrewPackage(_ package: HomebrewCatalogPackage) async {
+        let cmd = package.kind == .cask ? "brew install --cask \(package.name)" : "brew install \(package.name)"
+        await performHomebrewOperation(title: "Installing \(package.displayName)", command: cmd) { service, onOutput in
+            service.installPackage(name: package.name, kind: package.kind, onOutput: onOutput)
+        }
+    }
+
+    func upgradeHomebrewCatalogPackage(_ package: HomebrewCatalogPackage) async {
+        let cmd = package.kind == .cask ? "brew upgrade --cask \(package.name)" : "brew upgrade \(package.name)"
+        await performHomebrewOperation(title: "Upgrading \(package.displayName)", command: cmd) { service, onOutput in
+            service.upgradeCatalogPackage(name: package.name, kind: package.kind, onOutput: onOutput)
+        }
+    }
+
+    func requestUninstallHomebrewPackage(_ package: HomebrewCatalogPackage) {
+        guard !isHomebrewBusy, package.isInstalled else { return }
+        homebrewUninstallConfirmation = package
+    }
+
+    func confirmUninstallHomebrewPackage(_ package: HomebrewCatalogPackage) async {
+        guard homebrewUninstallConfirmation?.id == package.id, !isHomebrewBusy else { return }
+        homebrewUninstallConfirmation = nil
+        let cmd = package.kind == .cask ? "brew uninstall --cask \(package.name)" : "brew uninstall \(package.name)"
+        await performHomebrewOperation(title: "Uninstalling \(package.displayName)", command: cmd, refreshDisk: true) { service, onOutput in
+            service.uninstallPackage(name: package.name, kind: package.kind, onOutput: onOutput)
+        }
+    }
+
+    func addHomebrewTap(_ rawName: String) async -> String? {
+        guard let tapName = validateHomebrewTapName(rawName) else {
+            return "Enter a valid tap name as user/repo (e.g. homebrew/cask-fonts)."
+        }
+        guard !isHomebrewBusy else { return "Another Homebrew operation is currently running." }
+
+        await performHomebrewOperation(title: "Adding Tap \(tapName)", command: "brew tap \(tapName)") { service, onOutput in
+            service.addTap(tapName, onOutput: onOutput)
+        }
+        if let result = homebrewLastResult, !result.isSuccess {
+            return result.combinedOutput.isEmpty ? "Failed to add tap \(tapName)." : result.combinedOutput
+        }
+        return nil
+    }
+
+    func requestUntapHomebrewTap(_ tap: HomebrewTap) {
+        guard !isHomebrewBusy else { return }
+        homebrewUntapConfirmation = tap
+    }
+
+    func confirmUntapHomebrewTap(_ tap: HomebrewTap) async {
+        guard homebrewUntapConfirmation?.id == tap.id, !isHomebrewBusy else { return }
+        homebrewUntapConfirmation = nil
+        await performHomebrewOperation(title: "Removing Tap \(tap.name)", command: "brew untap \(tap.name)") { service, onOutput in
+            service.removeTap(tap.name, onOutput: onOutput)
+        }
+    }
+
+    func dismissHomebrewCLISession() {
+        guard homebrewCLISession?.isFinished == true else { return }
+        homebrewCLISession = nil
+    }
+
+    func clearHomebrewLastResult() {
+        homebrewLastResult = nil
+    }
+
+    private func appendHomebrewCLIOutput(_ chunk: String, sessionID: UUID) {
+        guard !chunk.isEmpty, var session = homebrewCLISession, session.id == sessionID else { return }
+        session.output.append(chunk)
+        homebrewCLISession = session
+    }
+
+    private func performHomebrewOperation(
+        title: String,
+        command: String,
+        refreshDisk: Bool = false,
+        operation: @escaping @Sendable (HomebrewService, @escaping HomebrewService.OutputHandler) -> HomebrewCommandResult
+    ) async {
+        guard !isHomebrewBusy else { return }
+        let sessionID = UUID()
+        homebrewActiveOperation = title
+        homebrewCLISession = HomebrewCLISession(
+            id: sessionID,
+            title: title,
+            command: command,
+            output: "",
+            isRunning: true,
+            exitCode: nil,
+            isRefreshingStatus: false
+        )
+
+        let homebrewService = self.homebrewService
+        let pruneAll = self.homebrewCleanupPruneAll
+        let onOutput: HomebrewService.OutputHandler = { [weak self] chunk in
+            Task { @MainActor [weak self] in
+                self?.appendHomebrewCLIOutput(chunk, sessionID: sessionID)
+            }
+        }
+
+        let result = await Task.detached(priority: .userInitiated) {
+            operation(homebrewService, onOutput)
+        }.value
+
+        if var session = homebrewCLISession, session.id == sessionID {
+            if session.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !result.combinedOutput.isEmpty {
+                session.output = result.combinedOutput
+            }
+            session.exitCode = result.exitCode
+            session.isRunning = false
+            session.isRefreshingStatus = true
+            homebrewCLISession = session
+        }
+
+        let snapshot = await Task.detached(priority: .userInitiated) {
+            await Self.loadHomebrewSnapshot(service: homebrewService, pruneAll: pruneAll)
+        }.value
+
+        homebrewLastResult = result
+        homebrewStatus = snapshot
+        hasLoadedHomebrew = true
+        syncHomebrewCatalogInstalledState(with: snapshot)
+        if refreshDisk {
+            await refreshStorage(forceTrashScan: false)
+        }
+        if var session = homebrewCLISession, session.id == sessionID {
+            session.isRefreshingStatus = false
+            homebrewCLISession = session
+        }
+        homebrewActiveOperation = nil
+    }
+
+    private nonisolated static func loadHomebrewSnapshot(
+        service: HomebrewService,
+        pruneAll: Bool
+    ) async -> HomebrewStatusSnapshot {
+        let loaded = service.loadStatus(shouldCancel: { Task.isCancelled })
+        guard let env = loaded.environment, !Task.isCancelled else {
+            return loaded
+        }
+
+        async let latestVersion = service.fetchLatestVersion()
+        let preview = (pruneAll && !Task.isCancelled) ? service.previewCleanup(pruneAll: true) : loaded.cleanupPreview
+        let updatedEnv = HomebrewEnvironment(
+            executablePath: env.executablePath,
+            version: env.version,
+            prefix: env.prefix,
+            latestVersion: await latestVersion
+        )
+        return HomebrewStatusSnapshot(
+            environment: updatedEnv,
+            installedFormulae: loaded.installedFormulae,
+            installedCasks: loaded.installedCasks,
+            outdated: loaded.outdated,
+            taps: loaded.taps,
+            cleanupPreview: preview
+        )
+    }
+
+    private func syncHomebrewCatalogInstalledState(with snapshot: HomebrewStatusSnapshot) {
+        guard !homebrewCatalog.isEmpty else { return }
+        for index in homebrewCatalog.indices {
+            let pkg = homebrewCatalog[index]
+            switch pkg.kind {
+            case .formula:
+                homebrewCatalog[index].isInstalled = snapshot.installedFormulae.contains(pkg.name)
+            case .cask:
+                homebrewCatalog[index].isInstalled = snapshot.installedCasks.contains(pkg.name)
+            }
+        }
     }
 
     private func currentRunningIdentifiers() -> Set<String> {
@@ -391,19 +846,33 @@ final class AppState: ObservableObject {
         report = result
     }
 
-    private func loadInventory() async {
+    @discardableResult
+    private func loadInventory() async -> Bool {
         let inventory = self.inventory
         let running = Set(
             NSWorkspace.shared.runningApplications
                 .filter { !$0.isTerminated }
                 .compactMap { $0.bundleIdentifier?.lowercased() }
         )
-        apps = await Task.detached(priority: .userInitiated) {
+        let task = Task.detached(priority: .userInitiated) {
             inventory.scan(runningBundleIDs: running)
-        }.value
+        }
+        appScanTask = task
+        let scanned = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled else {
+            appScanTask = nil
+            return false
+        }
+        appScanTask = nil
+        apps = scanned
         selections.removeAll()
         if focusedApp == nil {
             focusedAppID = nil
         }
+        return true
     }
 }
