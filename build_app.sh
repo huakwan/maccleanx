@@ -109,6 +109,9 @@ if [[ "$sign_identity" == "-" ]]; then
 else
     echo "Signed $bundle with '$sign_identity' (Full Disk Access persists across rebuilds)"
 fi
+if ! sh ./scripts/refresh-app-icon.sh "$bundle"; then
+    printf 'Could not refresh the icon cache for %s.\n' "$bundle" >&2
+fi
 if [[ "${1:-}" == "--run" ]]; then
     open "$bundle"
 fi

@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+lsregister="${LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}"
+
+refreshed=0
+for app in "$@"; do
+    [ -f "$app/Contents/Info.plist" ] || continue
+    touch "$app"
+    "$lsregister" -f "$PWD/$app"
+    printf 'Refreshed icon registration for %s\n' "$app"
+    refreshed=1
+done
+
+if [ "$refreshed" -eq 0 ]; then
+    printf 'Build MacCleanX with make build or make dev first.\n' >&2
+    exit 1
+fi
+
+dock_user=$(id -un)
+if pgrep -u "$dock_user" -x Dock >/dev/null; then
+    killall -u "$dock_user" Dock
+fi
