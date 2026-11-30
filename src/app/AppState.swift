@@ -6,6 +6,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case systemJunk
     case orphanedFiles
     case applications
+    case appUpdates
     case homebrew
 
     var id: Self { self }
@@ -15,6 +16,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .systemJunk: "System Junk"
         case .orphanedFiles: "Orphaned Files"
         case .applications: "Applications"
+        case .appUpdates: "App Updates"
         case .homebrew: "Homebrew"
         }
     }
@@ -24,6 +26,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .systemJunk: "sparkles"
         case .orphanedFiles: "folder.badge.questionmark"
         case .applications: "shippingbox"
+        case .appUpdates: "arrow.down.app"
         case .homebrew: "mug"
         }
     }
@@ -35,6 +38,7 @@ final class AppState: ObservableObject {
     private let storageService = SystemStorageService.current
     private let junkService = SystemJunkService.current
     private let orphanedService = OrphanedFilesService.current
+    private let appUpdateService = AppUpdateService.current
     private let homebrewService = HomebrewService.current
 
     @Published var selectedSection: SidebarSection = .systemJunk
@@ -48,6 +52,12 @@ final class AppState: ObservableObject {
     @Published var focusedAppID: URL?
     @Published var confirmation: RemovalPlan?
     @Published var report: RemovalReport?
+
+    @Published private(set) var appUpdateSummary: AppUpdateSummary?
+    @Published private(set) var isCheckingAppUpdates = false
+    @Published private(set) var hasCheckedAppUpdates = false
+    @Published var appHomebrewUpdateConfirmation: AppHomebrewUpdatePlan?
+    @Published var appUpdateActionError: String?
 
     @Published private(set) var junkCategories: [JunkCategory] = JunkCategoryID.allCases.map {
         JunkCategory(id: $0, items: [])
@@ -94,6 +104,7 @@ final class AppState: ObservableObject {
     private var appScanTask: Task<[InstalledApplication], Never>?
     private var junkScanTask: Task<[JunkCategory], Never>?
     private var orphanScanTask: Task<[OrphanedFile], Never>?
+    private var appUpdateCheckTask: Task<AppUpdateSummary, Never>?
     private var homebrewLoadTask: Task<HomebrewStatusSnapshot, Never>?
     private var homebrewCleanupPreviewTask: Task<HomebrewCleanupPreview, Never>?
     private var homebrewCatalogTask: Task<[HomebrewCatalogPackage], Error>?
@@ -140,6 +151,10 @@ final class AppState: ObservableObject {
             appScanTask?.cancel()
             appScanTask = nil
             isScanning = false
+        case .appUpdates:
+            appUpdateCheckTask?.cancel()
+            appUpdateCheckTask = nil
+            isCheckingAppUpdates = false
         case .systemJunk:
             junkScanTask?.cancel()
             junkScanTask = nil
@@ -167,6 +182,7 @@ final class AppState: ObservableObject {
     }
     var focusedApp: InstalledApplication? { apps.first { $0.id == focusedAppID } }
     var estimatedSize: Int64 { apps.reduce(0) { $0 + $1.totalSize } }
+    var availableAppUpdateCount: Int { appUpdateSummary?.updatesAvailable.count ?? 0 }
 
     var orphanedTotalSize: Int64 {
         orphanedFiles.reduce(0) { $0 + $1.size }
@@ -235,6 +251,94 @@ final class AppState: ObservableObject {
             hasScanned = true
         }
         isScanning = false
+    }
+
+    // MARK: - App Updates
+
+    func checkAppUpdates(forceRescanApps: Bool = false) async {
+        guard !isCheckingAppUpdates else { return }
+        if !hasScanned || forceRescanApps {
+            await refresh()
+        }
+        guard hasScanned, !isBusy else { return }
+
+        isCheckingAppUpdates = true
+        let currentApps = self.apps
+        let service = self.appUpdateService
+        let task = Task.detached(priority: .userInitiated) {
+            await service.checkUpdates(for: currentApps)
+        }
+        appUpdateCheckTask = task
+
+        let summary = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled, appUpdateCheckTask != nil else {
+            return
+        }
+        appUpdateCheckTask = nil
+        appUpdateSummary = summary
+        hasCheckedAppUpdates = true
+        isCheckingAppUpdates = false
+    }
+
+    func openUpdateURL(_ url: URL) {
+        NSWorkspace.shared.open(url)
+    }
+
+    func requestHomebrewUpdate(for result: AppUpdateResult) {
+        guard !isHomebrewBusy,
+              activeInProgressMessage == nil,
+              result.canUpdateViaHomebrew,
+              let token = result.caskToken else {
+            return
+        }
+        let running = ApplicationInventory.current.appBundle(at: result.appURL)
+            .map { RunningApplications.contains($0) } ?? false
+        appHomebrewUpdateConfirmation = AppHomebrewUpdatePlan(
+            result: result,
+            caskToken: token,
+            isAdoption: !result.installedViaHomebrew,
+            isRunning: running
+        )
+    }
+
+    func confirmHomebrewUpdate(_ plan: AppHomebrewUpdatePlan) async {
+        guard appHomebrewUpdateConfirmation?.id == plan.id,
+              !isHomebrewBusy,
+              activeInProgressMessage == nil else {
+            return
+        }
+        appHomebrewUpdateConfirmation = nil
+        appUpdateActionError = nil
+
+        if let bundle = ApplicationInventory.current.appBundle(at: plan.result.appURL),
+           RunningApplications.contains(bundle) {
+            await RunningApplications.quit(bundle)
+            if RunningApplications.contains(bundle) {
+                appUpdateActionError = "\(plan.result.appName) is still running. Quit it first before updating."
+                return
+            }
+        }
+
+        selectedSection = .homebrew
+        let title = plan.isAdoption
+            ? "Adopting & Updating \(plan.result.appName)"
+            : "Upgrading \(plan.result.appName)"
+        await performHomebrewOperation(title: title, command: plan.command) { service, onOutput in
+            if plan.isAdoption {
+                return service.installCaskForce(name: plan.caskToken, onOutput: onOutput)
+            }
+            return service.upgradeCatalogPackage(name: plan.caskToken, kind: .cask, onOutput: onOutput)
+        }
+        if homebrewLastResult?.isSuccess == true {
+            hasCheckedAppUpdates = false
+            if !isBusy {
+                hasScanned = false
+            }
+        }
     }
 
     func confirmProfileRemoval(_ profile: ChromeProfile, from app: InstalledApplication) {

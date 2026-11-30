@@ -67,6 +67,17 @@ struct SectionTheme: Equatable {
         accentDeep: Color(red: 204.0 / 255, green: 118.0 / 255, blue: 22.0 / 255),
         secondary: Color(red: 0.96, green: 0.87, blue: 0.74)
     )
+
+    static let appUpdates = SectionTheme(
+        backgroundStart: Color(red: 46.0 / 255, green: 10.0 / 255, blue: 32.0 / 255),
+        backgroundEnd: Color(red: 152.0 / 255, green: 32.0 / 255, blue: 92.0 / 255),
+        backgroundGlow: Color(red: 224.0 / 255, green: 88.0 / 255, blue: 152.0 / 255),
+        sidebarTop: Color(red: 30.0 / 255, green: 6.0 / 255, blue: 20.0 / 255),
+        sidebarBottom: Color(red: 82.0 / 255, green: 18.0 / 255, blue: 52.0 / 255),
+        accent: Color(red: 255.0 / 255, green: 134.0 / 255, blue: 194.0 / 255),
+        accentDeep: Color(red: 186.0 / 255, green: 40.0 / 255, blue: 112.0 / 255),
+        secondary: Color(red: 0.96, green: 0.80, blue: 0.88)
+    )
 }
 
 extension SidebarSection {
@@ -75,6 +86,7 @@ extension SidebarSection {
         case .systemJunk: .systemJunk
         case .orphanedFiles: .orphanedFiles
         case .applications: .applications
+        case .appUpdates: .appUpdates
         case .homebrew: .homebrew
         }
     }
@@ -100,6 +112,12 @@ struct MainSplitView: View {
                         .task {
                             guard !state.hasScanned else { return }
                             await state.refresh()
+                        }
+                case .appUpdates:
+                    AppUpdatesView(state: state)
+                        .task {
+                            guard !state.hasCheckedAppUpdates else { return }
+                            await state.checkAppUpdates()
                         }
                 case .homebrew:
                     HomebrewView(state: state)
@@ -160,22 +178,33 @@ struct MainSplitView: View {
                     Button {
                         state.selectSection(section)
                     } label: {
-                        Label {
-                            Text(section.title)
-                                .font(.system(size: 13, weight: .semibold))
-                        } icon: {
-                            Image(systemName: section.symbol)
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(width: 26, height: 26)
-                                .background(
-                                    LinearGradient(
-                                        colors: [section.theme.accent, section.theme.accentDeep],
-                                        startPoint: .top,
-                                        endPoint: .bottom
+                        HStack(spacing: 6) {
+                            Label {
+                                Text(section.title)
+                                    .font(.system(size: 13, weight: .semibold))
+                            } icon: {
+                                Image(systemName: section.symbol)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .frame(width: 26, height: 26)
+                                    .background(
+                                        LinearGradient(
+                                            colors: [section.theme.accent, section.theme.accentDeep],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                        .opacity(isSelected ? 1 : 0.78),
+                                        in: RoundedRectangle(cornerRadius: 8)
                                     )
-                                    .opacity(isSelected ? 1 : 0.78),
-                                    in: RoundedRectangle(cornerRadius: 8)
-                                )
+                            }
+                            Spacer(minLength: 4)
+                            if section == .appUpdates && state.availableAppUpdateCount > 0 {
+                                Text("\(state.availableAppUpdateCount)")
+                                    .font(.caption2.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(section.theme.accentDeep, in: Capsule())
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)

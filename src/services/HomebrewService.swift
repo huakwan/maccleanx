@@ -165,6 +165,20 @@ struct HomebrewService: Sendable {
         packageCommand("upgrade", name: name, kind: kind, onOutput: onOutput)
     }
 
+    func installCaskForce(name: String, onOutput: @escaping OutputHandler = { _ in }) -> HomebrewCommandResult {
+        guard let validated = validateHomebrewPackageName(name) else {
+            let message = "Invalid package name '\(name)'."
+            onOutput(message)
+            return HomebrewCommandResult(
+                command: "brew install --cask --force \(name)",
+                exitCode: 2,
+                stdout: "",
+                stderr: message
+            )
+        }
+        return runBrew(["install", "--cask", "--force", validated], onOutput: onOutput)
+    }
+
     func addTap(_ rawName: String, onOutput: @escaping OutputHandler = { _ in }) -> HomebrewCommandResult {
         guard let tapName = validateHomebrewTapName(rawName) else {
             let message = "Invalid tap name. Use the format user/repo (for example, homebrew/cask-fonts)."

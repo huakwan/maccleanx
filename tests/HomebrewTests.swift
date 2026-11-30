@@ -431,6 +431,13 @@ struct HomebrewTests {
         let cancelledSnapshot = service.loadStatus(shouldCancel: { recorder.count > baselineCalls })
         expectEqual(cancelledSnapshot, .missing)
         expectEqual(recorder.count, baselineCalls + 1)
+
+        let forceInstall = service.installCaskForce(name: "discord")
+        expect(forceInstall.isSuccess)
+        expectEqual(recorder.lastCall?.arguments, ["install", "--cask", "--force", "discord"])
+
+        let invalidForceInstall = service.installCaskForce(name: "--evil")
+        expectEqual(invalidForceInstall.exitCode, 2)
     }
 }
 

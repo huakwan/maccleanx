@@ -130,6 +130,7 @@ struct ApplicationInventory: Sendable {
 
         guard let plist = bundleInfo(at: url),
               isApplicationBundle(at: url, plist: plist),
+              !Self.isBrowserWebAppShim(plist: plist),
               let bundleID = plist["CFBundleIdentifier"] as? String,
               Self.isValidBundleID(bundleID) else { return nil }
 
@@ -162,6 +163,10 @@ struct ApplicationInventory: Sendable {
         return executable.hasUnredirectedPath &&
             (try? executable.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true &&
             FileManager.default.isExecutableFile(atPath: executable.path)
+    }
+
+    private static func isBrowserWebAppShim(plist: [String: Any]) -> Bool {
+        plist["CrAppModeShortcutID"] != nil || plist["CrAppModeShortcutURL"] != nil
     }
 
     private static func isValidBundleID(_ id: String) -> Bool {

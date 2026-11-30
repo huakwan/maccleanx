@@ -9,6 +9,7 @@ struct ApplicationUninstallerTests {
         let tests: [(String, (Self) async throws -> Void)] = [
             ("Scans eligible apps and exact related paths", { try $0.testListsEligibleAppsAndFindsOnlyExactRelatedPaths() }),
             ("Lists standalone Icon Composer without a package type when its executable is present", { try $0.testListsStandaloneIconComposer() }),
+            ("Excludes browser web-app shims such as YouTube and Google Meet", { try $0.testExcludesBrowserWebAppShims() }),
             ("Finds scripts, containers, and caches of declared app extensions", { try $0.testFindsIconComposerRelatedFiles() }),
             ("Counts versioned frameworks once even when symlinks are present", { try $0.testAppSizeCountsVersionedFramework() }),
             ("Finds app data, recent documents, and declared helper caches", { try await $0.testFindsExpandedRelatedFiles() }),
@@ -48,6 +49,7 @@ struct ApplicationUninstallerTests {
         try SystemJunkTests.runAll()
         try OrphanedFilesTests.runAll()
         try await HomebrewTests.runAll()
+        try await AppUpdateTests.runAll()
     }
 
     func testListsStandaloneIconComposer() throws {
@@ -70,6 +72,36 @@ struct ApplicationUninstallerTests {
         let wrongType = plist.merging(["CFBundlePackageType": "FMWK"]) { _, new in new }
         try PropertyListSerialization.data(fromPropertyList: wrongType, format: .xml, options: 0).write(to: info)
         expect(fixture.inventory.scan(runningBundleIDs: []).isEmpty)
+    }
+
+    func testExcludesBrowserWebAppShims() throws {
+        _ = try fixture.createApp("Regular User App", id: "com.example.userapp", user: true)
+
+        let chromeApps = fixture.userApplications.appendingPathComponent("Chrome Apps.localized", isDirectory: true)
+        let youtubeContents = chromeApps.appendingPathComponent("YouTube.app/Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: youtubeContents, withIntermediateDirectories: true)
+        let youtubePlist: [String: Any] = [
+            "CFBundleIdentifier": "com.google.Chrome.app.agimnkijcaahngcdmfeangaknmldooml",
+            "CFBundleName": "YouTube",
+            "CFBundlePackageType": "APPL",
+            "CrAppModeShortcutID": "agimnkijcaahngcdmfeangaknmldooml",
+            "CrAppModeShortcutURL": "https://www.youtube.com/?feature=ytca"
+        ]
+        try PropertyListSerialization.data(fromPropertyList: youtubePlist, format: .xml, options: 0)
+            .write(to: youtubeContents.appendingPathComponent("Info.plist"))
+
+        let meetContents = chromeApps.appendingPathComponent("Google Meet.app/Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: meetContents, withIntermediateDirectories: true)
+        let meetPlist: [String: Any] = [
+            "CFBundleIdentifier": "com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan",
+            "CFBundleName": "Google Meet",
+            "CFBundlePackageType": "APPL",
+            "CrAppModeShortcutURL": "https://meet.google.com/landing?lfhs=2"
+        ]
+        try PropertyListSerialization.data(fromPropertyList: meetPlist, format: .xml, options: 0)
+            .write(to: meetContents.appendingPathComponent("Info.plist"))
+
+        expectEqual(fixture.inventory.scan(runningBundleIDs: []).map(\.name), ["Regular User App"])
     }
 
     func testFindsIconComposerRelatedFiles() throws {
