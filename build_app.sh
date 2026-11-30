@@ -1,0 +1,89 @@
+#!/bin/zsh
+set -euo pipefail
+
+cd "$(dirname "$0")"
+executable="MacCleanX"
+display_name="MacCleanX"
+bundle_id="com.huakwan.maccleanx"
+build_flags=(-O)
+dev_plist=""
+if [[ "${1:-}" == "--dev" ]]; then
+    executable="MacCleanXDev"
+    display_name="MacCleanX Dev"
+    bundle_id="com.huakwan.maccleanx.dev"
+    build_flags=(-D DEBUG -D MACCLEANX_DEV -Onone -g)
+    shift
+fi
+
+bundle="build/$executable.app"
+version="$(tr -d '[:space:]' < VERSION)"
+architecture="$(uname -m)"
+plist="$bundle/Contents/Info.plist"
+binary="$bundle/Contents/MacOS/$executable"
+swift_sources=(src/**/*.swift)
+
+if [[ "$executable" == "MacCleanXDev" ]]; then
+    # Keep the ad-hoc signature intact when only reloadable code has changed.
+    host_sources=(src/app/MacCleanXApp.swift src/app/HotReloadController.swift
+        src/app/ReloadableContent.swift build_app.sh Makefile VERSION)
+    source_digest() {
+        shasum -a 256 "$@" | shasum -a 256 | cut -d ' ' -f 1
+    }
+    host_digest="$(source_digest "${host_sources[@]}")"
+    if [[ -x "$binary" && -f "$plist" ]] &&
+        [[ "$(plutil -extract MacCleanXDevHostDigest raw "$plist" 2>/dev/null)" == "$host_digest" ]] &&
+        lipo -verify_arch "$architecture" "$binary" &&
+        codesign --verify --strict "$bundle"; then
+        echo "Reusing $bundle"
+        if [[ "${1:-}" == "--run" ]]; then
+            open "$bundle"
+        fi
+        exit 0
+    fi
+
+    # Match the file order and checksum format used by HotReloadController.
+    reloadable_sources=()
+    for source in "${swift_sources[@]}"; do
+        case "$source" in
+            src/app/MacCleanXApp.swift|src/app/HotReloadController.swift) ;;
+            *) reloadable_sources+=("$source") ;;
+        esac
+    done
+    source_checksum="$(source_digest "${reloadable_sources[@]}")"
+    dev_plist="
+    <key>MacCleanXDevHostDigest</key><string>$host_digest</string>
+    <key>MacCleanXDevSourceDigest</key><string>$source_checksum</string>"
+fi
+
+mkdir -p "$bundle/Contents/MacOS" build/module-cache
+
+xcrun --sdk macosx swiftc -module-cache-path "$PWD/build/module-cache" \
+    -target "${architecture}-apple-macosx14.0" -sdk "$(xcrun --show-sdk-path)" \
+    "${build_flags[@]}" "${swift_sources[@]}" -o "$binary"
+
+cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>$executable</string>
+    <key>CFBundleIdentifier</key><string>$bundle_id</string>
+    <key>CFBundleName</key><string>$display_name</string>
+    <key>CFBundleDisplayName</key><string>$display_name</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+$dev_plist
+</dict>
+</plist>
+PLIST
+
+codesign --force --sign - "$bundle"
+echo "Built $bundle"
+if [[ "${1:-}" == "--run" ]]; then
+    open "$bundle"
+fi

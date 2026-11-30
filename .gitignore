@@ -1,0 +1,29 @@
+# Project files (override global gitignore)
+!Makefile
+!AGENTS.md
+!.agents/
+
+# Build outputs & SwiftPM
+build/
+.build/
+.swiftpm/
+DerivedData/
+*.dSYM/
+
+# Xcode & Editors
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.swp
+*~
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Logs & temporary files
+*.log
+*.tmp
