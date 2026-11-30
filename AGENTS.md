@@ -44,23 +44,30 @@ maccleanx/
 ├── Makefile                  # build, run, dev, test targets
 ├── Package.swift             # SwiftPM manifest (macOS 14+, target path: src)
 ├── VERSION                   # App short version string
-├── build_app.sh              # swiftc build, Info.plist generation, ad-hoc codesign
+├── build_app.sh              # swiftc build, Info.plist generation, icon copy, ad-hoc codesign
+├── resources/
+│   └── MacCleanX.icns        # App bundle icon
 ├── src/
 │   ├── app/
 │   │   ├── MacCleanXApp.swift      # @main entry point, window setup, Full Disk Access prompt
-│   │   ├── AppState.swift          # @MainActor observable state, scan/removal orchestration
+│   │   ├── AppState.swift          # @MainActor observable state, scan/removal/junk orchestration
 │   │   ├── HotReloadController.swift # Dev-only file watcher & dylib compiler/loader
 │   │   └── ReloadableContent.swift   # Dev-only root view factory (@_cdecl bridge)
 │   ├── models/
 │   │   ├── InstalledApplication.swift # Sendable models (InstalledApplication, ChromeProfile, RelatedFile, RemovalPlan)
-│   │   └── ApplicationSelection.swift # Per-app / per-file selection coverage state
+│   │   ├── ApplicationSelection.swift # Per-app / per-file selection coverage state
+│   │   ├── SystemStorage.swift        # DiskSpaceInfo, TrashStatus, EmptyTrashResult
+│   │   └── SystemJunk.swift           # JunkCategoryID (8 categories), JunkItem, JunkCleanPlan, JunkCleanReport
 │   ├── services/
 │   │   ├── ApplicationInventory.swift   # App bundle scanning, FileIdentity, size measurement
 │   │   ├── RelatedFileDiscovery.swift   # Library, cache, Hex.app, and Chrome profile discovery
 │   │   ├── ApplicationUninstaller.swift # Pre-flight validation, quitting, trashing, RemovalReport
-│   │   └── RunningApplications.swift    # Running app/helper detection, quit & Quick Look .appex termination
+│   │   ├── RunningApplications.swift    # Running app/helper detection, quit & Quick Look .appex termination
+│   │   ├── SystemStorageService.swift   # Disk space, Trash monitoring, and safe Trash emptying
+│   │   └── SystemJunkService.swift      # Allowlisted junk scan, Pearcleaner-style orphan matching, safe clean
 │   └── views/
-│       ├── main/MainSplitView.swift     # Split layout and AppPalette
+│       ├── main/                        # MainSplitView, SectionTheme, SidebarStorageFooter
+│       ├── junk/                        # SystemJunkView and permanent-clean confirmation sheet
 │       └── uninstaller/                 # App list, details, progress, checkboxes, confirmation/report views
 └── tests/
     └── ApplicationUninstallerTests.swift # Standalone @main fixture-based test runner
@@ -79,8 +86,9 @@ maccleanx/
    - Changing any host file requires quitting `MacCleanXDev` and re-running `make dev`. Rebuilding the Dev host replaces its ad-hoc signature, which can require re-granting Full Disk Access.
 
 3. **Deletion Safety & TOCTOU Checks**
-   - Always move items to Trash (`FileManager.default.trashItem`), never permanently delete user data.
-   - Re-verify `FileIdentity` (`device`, `inode`, `creationDate`) and `URL.hasUnredirectedPath` (reject symlinks/path redirections) immediately before trashing.
+   - Application uninstaller always moves items to Trash (`FileManager.default.trashItem`) after user confirmation (`SelectionRemovalConfirmation` / `ProfileRemovalConfirmation`), never permanently deleting app data.
+   - System Junk permanently deletes only after explicit confirmation (`JunkCleanConfirmationSheet`), strictly gated by `SystemJunkService.allowedRoots` under `homeDirectory`, `protectedNames`/`protectedWords` (except inside `.Trash`), `skipOrphanTerms` and direct-child enforcement for `orphanedRoots`, and `FileIdentity` + `URL.hasUnredirectedPath` re-verification immediately before removal.
+   - Re-verify `FileIdentity` (`device`, `inode`, `creationDate`) and `URL.hasUnredirectedPath` (reject symlinks/path redirections) immediately before trashing or deleting.
    - Protect MacCleanX itself (`com.huakwan.maccleanx`, `com.huakwan.maccleanx.dev`) and Apple system apps (except standalone `com.apple.IconComposer`).
    - Keep workspaces, user documents, shared app-group containers, and system-wide service files outside discovery.
    - Preserve special exclusions such as `anomaly.hex` (Hex.app uses `~/Library/Application Support/hex` and `~/.config/hex`; never include Elixir's `~/.hex`).

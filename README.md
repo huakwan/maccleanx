@@ -1,6 +1,6 @@
 # MacCleanX
 
-A native macOS utility built with SwiftUI and AppKit for uninstalling installed applications, cleaning their related files, and managing Chrome profiles.
+A native macOS utility built with SwiftUI and AppKit for cleaning system junk, uninstalling installed applications with their related files, and managing Chrome profiles.
 
 ## Requirements
 
@@ -23,6 +23,20 @@ make run
 | `make test` | Runs fixture-based filesystem and uninstaller tests (`build/test_runner`). |
 
 ## Features
+
+### System Junk
+
+- Scans on demand from the **System Junk** intro screen across 8 categories:
+  1. **User Cache Files** (`~/Library/Caches`)
+  2. **User Log Files** (`~/Library/Logs`)
+  3. **Orphaned Files** (leftover support files, preferences, and containers from uninstalled apps via Pearcleaner-style reverse-path matching; unchecked by default for review)
+  4. **Developer Caches** (`~/.npm/_cacache`, `~/.gradle/caches`)
+  5. **ML Model Caches** (`~/.cache/huggingface`, `~/.cache/torch`; unchecked by default)
+  6. **Xcode Junk** (`DerivedData`, `iOS DeviceSupport`, `CoreSimulator/Caches`)
+  7. **Mail Attachments** (`~/Library/Containers/com.apple.mail/Data/Library/Mail Downloads`; unchecked by default)
+  8. **Trash** (`~/.Trash`)
+- Marks caches belonging to running applications as **In use** and leaves them unchecked.
+- Protects sign-in/iCloud caches, credentials, browser profiles, and active/system app data, and confirms before permanently deleting selected items.
 
 ### Application Discovery
 
@@ -47,7 +61,7 @@ make run
 - Nothing is selected automatically after a scan.
 - Check individual related files in an app's details to clean them while keeping the app (indicated by a minus mark in the app list).
 - Check an app in the list to select the app bundle together with all selectable related files.
-- **Move to Trash** starts immediately and shows progress until the application list refreshes.
+- Clicking **Uninstall** / **Trash Files** opens a confirmation dialog listing the selected apps, related files, and total size before moving items to Trash.
 - MacCleanX asks running apps (and declared helpers) to quit before moving files. If an app remains open, its files are kept and the results explain what to do.
 
 ## Safety & Exclusions
@@ -83,14 +97,15 @@ make dev
 ├── Package.swift
 ├── VERSION
 ├── build_app.sh
+├── resources/      # App icon (MacCleanX.icns)
 ├── src/
 │   ├── app/        # App entry point, AppState, and Dev Hot Reload
-│   ├── models/     # Application, related-file, and selection models
-│   ├── services/   # Inventory scanning, discovery, running-app checks, uninstaller
-│   └── views/      # SwiftUI split view and uninstaller UI
-└── tests/          # Temporary-fixture filesystem & uninstaller tests
+│   ├── models/     # Application, selection, storage, and System Junk models
+│   ├── services/   # Inventory, related-file, storage, System Junk, and uninstaller services
+│   └── views/      # SwiftUI split view (main/, junk/, uninstaller/)
+└── tests/          # Temporary-fixture filesystem, uninstaller, and System Junk tests
 ```
 
 ## Credits
 
-The project layout and local build follow MailX. The uninstaller layout and workflow draw on [MacSweep by Nihal Ahmed](https://github.com/nihal4/macsweep).
+The project layout and local build follow MailX. The uninstaller layout, System Junk categories, and per-menu themes draw on [MacSweep by Nihal Ahmed](https://github.com/nihal4/macsweep), and orphaned-file reverse-path discovery draws on [Pearcleaner by Alin Lupascu](https://github.com/alienator88/Pearcleaner).

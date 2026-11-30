@@ -4,7 +4,7 @@ Design system and UI specification for **MacCleanX**, derived directly from the 
 
 ## 1. Design Direction
 
-MacCleanX uses a native macOS 14+ dark-mode **ocean-blue** visual language (`preferredColorScheme(.dark)`) with a hidden title bar and translucent white/black surfaces layered over deep cobalt-to-cerulean gradients.
+MacCleanX uses a native macOS 14+ dark-mode visual language (`preferredColorScheme(.dark)`) with a hidden title bar, translucent white/black surfaces, and **per-menu `SectionTheme` palettes** (emerald/teal for **System Junk** and ocean blue for **Applications**) that transition smoothly when switching sections.
 
 - **Mood & Hierarchy**: High-contrast white primary typography and soft ice-blue secondary text (`AppPalette.secondary`) over deep blue gradients, keeping focus on the master-detail workspace and the signature circular primary action button.
 - **Native Integration**: Uses system SF Symbols, real app icons via `NSWorkspace.shared.icon(forFile:)`, standard macOS sheets/alerts, Finder reveal links, and native accessibility traits.
@@ -20,9 +20,9 @@ MacCleanX uses a native macOS 14+ dark-mode **ocean-blue** visual language (`pre
 - **Resizability**: `.windowResizability(.contentMinSize)`
 - **Chrome**: `.windowStyle(.hiddenTitleBar)` with content extending into the top safe area (`.ignoresSafeArea(.container, edges: .top)`)
 
-### Split Workspace (`MainSplitView.swift` & `UninstallerView.swift`)
+### Split Workspace (`MainSplitView.swift`, `SystemJunkView.swift`, & `UninstallerView.swift`)
 
-- **Sidebar**: Fixed `190 pt` width, `14 pt` horizontal padding, `44 pt` top padding (to clear traffic-light window controls), `20 pt` bottom padding.
+- **Sidebar**: Fixed `220 pt` width, `14 pt` horizontal padding, `44 pt` top padding (to clear traffic-light window controls), `20 pt` bottom padding, with section navigation (`System Junk`, `Applications`) and `SidebarStorageFooter` (live disk space + Trash card).
 - **Main Pane**: Flexible width (`maxWidth: .infinity, maxHeight: .infinity`) with outer workspace padding (`horizontal: 26 pt`, `top: 33 pt`, `bottom: 22 pt`) and `VStack(spacing: 20)`.
 - **Master-Detail Split**: `HStack(alignment: .top, spacing: 16)`:
   - **Application List**: `minWidth: 230 pt`, flexible fill, `LazyVStack(spacing: 6)`
@@ -68,6 +68,13 @@ MacCleanX uses a native macOS 14+ dark-mode **ocean-blue** visual language (`pre
 | `border` | `.white.opacity(0.10)` | `#FFFFFF` @ `10%` | Details container stroke, dividers |
 | `control` | `.black.opacity(0.19)` | `#000000` @ `19%` | Search input background |
 
+### Per-Menu `SectionTheme` Palettes
+
+Each sidebar section defines a `SectionTheme` (`backgroundStart`, `backgroundEnd`, `backgroundGlow`, `sidebarTop`, `sidebarBottom`, `accent`, `accentDeep`, `secondary`) applied to the workspace background, sidebar background, `.tint(...)`, sidebar icon badges, circular primary action buttons, progress/hero emblems, and confirmation sheets, animated with `.easeInOut(duration: 0.3)`:
+
+- **Applications (`SectionTheme.applications`)**: Ocean-blue tokens from `AppPalette`.
+- **System Junk (`SectionTheme.systemJunk`)**: Emerald/teal tokens (`#083638` → `#158C66`, glow/accent `#34D99A`, sidebar `#042124` → `#0B4A38`, secondary `rgb(0.72, 0.90, 0.84)`).
+
 ### Gradients & Semantic Colors
 
 - **Main Background**: `LinearGradient(backgroundStart → backgroundEnd)` from `.topLeading` to `.bottomTrailing`, overlaid with the `backgroundGlow` `RadialGradient`.
@@ -102,9 +109,9 @@ MacCleanX relies on the system **SF Pro** font stack with tabular numerals for f
 
 ## 5. Components & UI States
 
-### Sidebar (`MainSplitView.swift`)
+### Sidebar (`MainSplitView.swift` & `SidebarStorageFooter.swift`)
 
-- Vertical stack (`spacing: 23`) with `"MacCleanX"` header and the `"Applications"` item (`shippingbox` icon inside a `26 × 26` `.blue.gradient` `RoundedRectangle(cornerRadius: 8)` badge).
+- Vertical stack (`spacing: 23`) with `"MacCleanX"` header, `SidebarSection` buttons (`System Junk` and `Applications`, each with its own `26 × 26` `SectionTheme` gradient icon badge), `Spacer()`, and `SidebarStorageFooter` (live startup disk usage bar and Trash card with inline two-step `Empty` / `Sure?` confirmation).
 - Active row uses `8 pt` padding, `AppPalette.selected` fill, and `RoundedRectangle(cornerRadius: 11)`.
 
 ### Workspace Header (`UninstallerView.swift`)
@@ -118,9 +125,9 @@ MacCleanX relies on the system **SF Pro** font stack with tabular numerals for f
 ### Application List & Rows (`UninstallerView.swift`, `SelectionCheckbox.swift`)
 
 - **Empty / No Match States**: `ContentUnavailableView` with `"No Applications Found"` (`shippingbox`) or `"No Matches"` (`magnifyingglass`).
-- **App Row**: `minHeight: 52`, `RoundedRectangle(cornerRadius: 10)`.
-  - **Unfocused**: `AppPalette.surface` fill, clear border.
-  - **Focused**: `AppPalette.selected` fill, `AppPalette.accent.opacity(0.34)` border.
+- **App Row**: `minHeight: 52`, `RoundedRectangle(cornerRadius: 10)`, no focus border stroke.
+  - **Unfocused**: `AppPalette.surface` fill.
+  - **Focused**: `AppPalette.selected` fill.
 - **Row Anatomy**:
   - `SelectionCheckbox` (`14 × 14`, `cornerRadius: 4`, `.white.opacity(0.16)` fill, `11 pt semibold` `minus` or `checkmark`, `0.45` opacity when disabled) inside a `24 × 32` hit target.
   - `ApplicationIcon` (`32 × 32`, falls back to `app.dashed` at `0.7×` size while loading).
@@ -156,10 +163,20 @@ MacCleanX relies on the system **SF Pro** font stack with tabular numerals for f
   - `160 × 160` rotating arc (`trim(0...0.26)`, `5 pt` round stroke `.white.opacity(0.93)`, `1.8s` period via `TimelineView`)
   - `134 × 134` center gradient circle (`[AppPalette.accent, .blue]`, `1 pt` `.white.opacity(0.28)` border) with `59 pt` `shippingbox` (scanning) or `trash` (removing) symbol.
 
-### Dialogs, Alerts & Dev Status (`RemovalViews.swift`, `MacCleanXApp.swift`)
+### System Junk Workspace (`SystemJunkView.swift`)
+
+- Uses `SectionTheme.systemJunk` across four states:
+  - **Intro**: Centered `224 × 224` hero emblem (`sparkles`), `"System Junk"` title/subtitle, and circular `"Scan"` button (`UninstallButtonStyle(theme: .systemJunk)`).
+  - **Busy**: `ApplicationProgressView` (`"Looking for junk…"` or `"Cleaning up…"`).
+  - **Results**: Header with total reclaimable size, lock reassurance caption, and `"Scan again"` (`⌘R`) pill; master-detail split with 8 category rows (`SelectionCheckbox`, category-tinted `32 × 32` badge, item count, monospaced size, `AppPalette.selected` highlight without border) on the left and item toggles (`SelectionCheckboxStyle`, Finder reveal, `"In use"` orange badge) on the right; circular `"Clean"` footer button.
+  - **Done**: Centered checkmark emblem showing freed space (and any skipped item count) with a circular `"Done"` button returning to results.
+
+### Dialogs, Alerts & Dev Status (`RemovalViews.swift`, `SystemJunkView.swift`, `MacCleanXApp.swift`)
 
 - **Removal Sheets (`RemovalDialog`)**: `485 pt` wide, `24 pt` padding, `48 × 48` `RoundedRectangle(cornerRadius: 13)` icon badge, scrollable detail well (`RemovalDialogDetails`, `maxHeight: 180`, `12 pt` padding, `AppPalette.surface`, `cornerRadius: 12`), and capsule action buttons (`RemovalDialogButtonStyle`, `minHeight: 32`, `18 pt` horizontal padding).
+  - `SelectionRemovalConfirmation`: `"Move N app(s) to Trash?"` or `"Move N related file(s) to Trash?"` with `Cancel` and destructive `Uninstall <Size>` / `Move to Trash`.
   - `ProfileRemovalConfirmation`: `"Move profile files to Trash?"` with `Cancel` and destructive `Move to Trash`.
+  - `JunkCleanConfirmationSheet`: `"Delete N item(s) permanently?"` in `SectionTheme.systemJunk` with Trash permanent-deletion warning when Trash items are included, `Cancel`, and `Clean <Size>`.
   - `RemovalResultView`: `"Moved to Trash"` (checkmark/trash on `.blue`) or `"Removal Results"` (exclamation mark on `.orange` with selectable failure lines) and `Done`.
 - **Full Disk Access Alert**: Native macOS `.alert` on first launch (and reachable anytime via **Full Disk Access…** in the app menu).
 - **Dev Hot Reload Overlay (`#if MACCLEANX_DEV`)**: Bottom-trailing `.caption` `Capsule` with `.regularMaterial` background, `10 × 5 pt` padding, `12 pt` outer margin, non-interactive (`.allowsHitTesting(false)`).
@@ -188,9 +205,11 @@ MacCleanX relies on the system **SF Pro** font stack with tabular numerals for f
 | File | Responsibility |
 | :--- | :--- |
 | [MacCleanXApp.swift](src/app/MacCleanXApp.swift) | Window sizing (`1150 × 736`), dark color scheme, hidden title bar, Full Disk Access prompt, Dev status pill |
-| [MainSplitView.swift](src/views/main/MainSplitView.swift) | `AppPalette` color tokens, `190 pt` sidebar, gradient background |
+| [MainSplitView.swift](src/views/main/MainSplitView.swift) | `AppPalette`, `SectionTheme` per-menu palettes, `220 pt` sidebar, animated gradient background |
+| [SidebarStorageFooter.swift](src/views/main/SidebarStorageFooter.swift) | Live startup disk usage bar and Trash card with two-step empty action |
+| [SystemJunkView.swift](src/views/junk/SystemJunkView.swift) | System Junk intro, results master-detail, item rows, done screen, and `JunkCleanConfirmationSheet` |
 | [UninstallerView.swift](src/views/uninstaller/UninstallerView.swift) | Header controls, search/sort, app list rows, `UninstallButtonStyle`, `HeaderPillStyle`, `ApplicationIcon` |
 | [ApplicationDetails.swift](src/views/uninstaller/ApplicationDetails.swift) | App metadata grid, Finder reveal, Chrome profile cards, sorted related-file toggles |
 | [SelectionCheckbox.swift](src/views/uninstaller/SelectionCheckbox.swift) | Tri-state checkbox (`unchecked`/`mixed`/`checked`) and accessible `ToggleStyle` |
-| [ApplicationProgressView.swift](src/views/uninstaller/ApplicationProgressView.swift) | Animated circular progress indicator for scan and Trash operations |
-| [RemovalViews.swift](src/views/uninstaller/RemovalViews.swift) | `RemovalDialog`, `ProfileRemovalConfirmation`, `RemovalResultView`, capsule button styles |
+| [ApplicationProgressView.swift](src/views/uninstaller/ApplicationProgressView.swift) | Animated circular progress indicator for scan, clean, and Trash operations |
+| [RemovalViews.swift](src/views/uninstaller/RemovalViews.swift) | `RemovalDialog`, `SelectionRemovalConfirmation`, `ProfileRemovalConfirmation`, `RemovalResultView`, capsule button styles |
