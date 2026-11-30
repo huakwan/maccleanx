@@ -5,12 +5,17 @@ extension URL {
     var displayPath: String { (path as NSString).abbreviatingWithTildeInPath }
 
     var hasUnredirectedPath: Bool {
-        resolvingSymlinksInPath().path == standardizedFileURL.path &&
-            (try? resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false
+        guard let values = try? resourceValues(forKeys: [.isSymbolicLinkKey, .volumeSupportsCaseSensitiveNamesKey]),
+              values.isSymbolicLink == false else { return false }
+        let resolved = resolvingSymlinksInPath().path
+        let standardized = standardizedFileURL.path
+        if resolved == standardized { return true }
+        guard values.volumeSupportsCaseSensitiveNames == false else { return false }
+        return resolved.caseInsensitiveCompare(standardized) == .orderedSame
     }
 }
 
-struct FileIdentity: Equatable, Sendable {
+struct FileIdentity: Hashable, Sendable {
     let device: UInt64
     let inode: UInt64
     let creationDate: Date?

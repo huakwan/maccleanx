@@ -8,14 +8,17 @@ enum RunningApplications {
         "com.apple.quicklook.thumbnail"
     ]
 
+    @MainActor
     static func contains(_ bundle: ApplicationInventory.AppBundle) -> Bool {
         !matching(bundle).isEmpty
     }
 
+    @MainActor
     static func mayBeUsingRelatedData(_ bundle: ApplicationInventory.AppBundle) -> Bool {
         !runningWithKnownIDs(bundle).isEmpty
     }
 
+    @MainActor
     static func hasUnresolvedCopy(_ bundle: ApplicationInventory.AppBundle) -> Bool {
         runningWithKnownIDs(bundle).contains { application in
             let locations = [application.bundleURL, application.executableURL].compactMap { $0 }
@@ -23,26 +26,47 @@ enum RunningApplications {
         }
     }
 
-    static func quit(_ bundle: ApplicationInventory.AppBundle) {
+    static func quit(_ bundle: ApplicationInventory.AppBundle) async {
         let deadline = ProcessInfo.processInfo.systemUptime + 15
-        let main = matching(bundle).filter { isMain($0, of: bundle) }
-        main.forEach { _ = $0.terminate() }
-        guard wait(until: deadline, for: { main.allSatisfy(\.isTerminated) }) else { return }
+        let mainPIDs: Set<pid_t> = await MainActor.run {
+            let main = matching(bundle).filter { isMain($0, of: bundle) }
+            main.forEach { _ = $0.terminate() }
+            return Set(main.map(\.processIdentifier))
+        }
+        guard await wait(until: deadline, for: {
+            await MainActor.run {
+                !matching(bundle).contains { mainPIDs.contains($0.processIdentifier) }
+            }
+        }) else { return }
 
         // Quitting the main app normally stops most of its helpers as part of shutdown.
         var requested = Set<pid_t>()
-        _ = wait(until: deadline) {
-            let running = matching(bundle)
-            for helper in running where !isMain(helper, of: bundle) {
-                guard requested.insert(helper.processIdentifier).inserted else { continue }
+        _ = await wait(until: deadline) {
+            let candidates: [(pid: pid_t, executable: URL?)] = await MainActor.run {
+                matching(bundle)
+                    .filter { !isMain($0, of: bundle) }
+                    .map { ($0.processIdentifier, $0.executableURL) }
+            }
+            var toTerminate: [pid_t] = []
+            for helper in candidates {
+                guard requested.insert(helper.pid).inserted else { continue }
                 // A Quick Look extension can outlive its app and does not handle an app quit request.
-                if let executable = helper.executableURL,
-                   stopQuickLookExtension(pid: helper.processIdentifier, executable: executable, in: bundle.url) {
+                if let executable = helper.executable,
+                   stopQuickLookExtension(pid: helper.pid, executable: executable, in: bundle.url) {
                     continue
                 }
-                _ = helper.terminate()
+                toTerminate.append(helper.pid)
             }
-            return running.isEmpty
+            let pids = Set(toTerminate)
+            return await MainActor.run {
+                let running = matching(bundle)
+                if !pids.isEmpty {
+                    for app in running where pids.contains(app.processIdentifier) {
+                        _ = app.terminate()
+                    }
+                }
+                return running.isEmpty
+            }
         }
     }
 
@@ -81,6 +105,7 @@ enum RunningApplications {
         return path == root || path.hasPrefix(root + "/")
     }
 
+    @MainActor
     private static func matching(_ bundle: ApplicationInventory.AppBundle) -> [NSRunningApplication] {
         NSWorkspace.shared.runningApplications.filter { application in
             guard !application.isTerminated else { return false }
@@ -89,20 +114,26 @@ enum RunningApplications {
         }
     }
 
+    @MainActor
     private static func runningWithKnownIDs(_ bundle: ApplicationInventory.AppBundle) -> [NSRunningApplication] {
         bundle.bundleIDs.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
             .filter { !$0.isTerminated }
     }
 
+    @MainActor
     private static func isMain(_ application: NSRunningApplication, of bundle: ApplicationInventory.AppBundle) -> Bool {
         application.bundleIdentifier?.caseInsensitiveCompare(bundle.bundleID) == .orderedSame
     }
 
-    private static func wait(until deadline: TimeInterval, for finished: () -> Bool) -> Bool {
-        while !finished() {
+    private static func wait(until deadline: TimeInterval, for finished: () async -> Bool) async -> Bool {
+        while await !finished() {
             let remaining = deadline - ProcessInfo.processInfo.systemUptime
             guard remaining > 0 else { return false }
-            Thread.sleep(forTimeInterval: min(0.15, remaining))
+            do {
+                try await Task.sleep(for: .seconds(min(0.15, remaining)))
+            } catch {
+                return false
+            }
         }
         return true
     }

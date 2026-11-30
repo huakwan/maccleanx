@@ -42,8 +42,15 @@ struct RelatedFileDiscovery {
             }.map { ($0, kind) }
         }
 
-        var seen = Set<String>()
-        return results.filter { seen.insert($0.0.path).inserted }
+        enum Key: Hashable {
+            case identity(FileIdentity)
+            case path(String)
+        }
+        var seen = Set<Key>()
+        return results.filter { url, _ in
+            let key: Key = FileIdentity(url).map(Key.identity) ?? .path(url.path)
+            return seen.insert(key).inserted
+        }
     }
 
     private func hexLocations(for bundleID: String) -> [(URL, RelatedFile.Kind)] {

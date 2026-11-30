@@ -6,16 +6,16 @@ struct ApplicationUninstaller: Sendable {
     var moveToTrash: @Sendable (URL) throws -> Void = { url in
         try FileManager.default.trashItem(at: url, resultingItemURL: nil)
     }
-    var isRunning: @Sendable (ApplicationInventory.AppBundle) -> Bool = { RunningApplications.contains($0) }
-    var requestQuit: @Sendable (ApplicationInventory.AppBundle) -> Void = { RunningApplications.quit($0) }
-    var isRelatedDataInUse: @Sendable (ApplicationInventory.AppBundle) -> Bool = {
-        RunningApplications.mayBeUsingRelatedData($0)
+    var isRunning: @Sendable (ApplicationInventory.AppBundle) async -> Bool = { await RunningApplications.contains($0) }
+    var requestQuit: @Sendable (ApplicationInventory.AppBundle) async -> Void = { await RunningApplications.quit($0) }
+    var isRelatedDataInUse: @Sendable (ApplicationInventory.AppBundle) async -> Bool = {
+        await RunningApplications.mayBeUsingRelatedData($0)
     }
-    var hasUnresolvedCopy: @Sendable (ApplicationInventory.AppBundle) -> Bool = {
-        RunningApplications.hasUnresolvedCopy($0)
+    var hasUnresolvedCopy: @Sendable (ApplicationInventory.AppBundle) async -> Bool = {
+        await RunningApplications.hasUnresolvedCopy($0)
     }
 
-    func remove(_ plan: RemovalPlan) -> RemovalReport {
+    func remove(_ plan: RemovalPlan) async -> RemovalReport {
         var report = RemovalReport(profileOnly: plan.profileOnly)
         let bundles = inventory.installedBundles()
         let counts = inventory.bundleCounts(bundles)
@@ -27,7 +27,7 @@ struct ApplicationUninstaller: Sendable {
                 report.failures.append("\(app.name): the app changed or is no longer available. Refresh and review again.")
                 continue
             }
-            if isRunning(current) {
+            if await isRunning(current) {
                 guard item.profile == nil else {
                     report.failures.append("\(app.name): quit the app and its running helpers before removing profile files.")
                     continue
@@ -43,8 +43,8 @@ struct ApplicationUninstaller: Sendable {
                         continue
                     }
                 }
-                requestQuit(current)
-                guard !isRunning(current) else {
+                await requestQuit(current)
+                guard await !isRunning(current) else {
                     report.failures.append("\(app.name): the app or a helper is still running. Finish any save dialogs, quit it, and try again.")
                     continue
                 }
@@ -56,11 +56,11 @@ struct ApplicationUninstaller: Sendable {
             }
 
             if item.removesApp {
-                guard !isRunning(current) else {
+                guard await !isRunning(current) else {
                     report.failures.append("\(app.name): the app started again before removal. Quit it and try again.")
                     continue
                 }
-                guard !hasUnresolvedCopy(current) else {
+                guard await !hasUnresolvedCopy(current) else {
                     report.failures.append("\(app.name): macOS could not verify the location of a running copy. Quit it and try again.")
                     continue
                 }
@@ -115,7 +115,9 @@ struct ApplicationUninstaller: Sendable {
                     if item.profile != nil { break }
                     continue
                 }
-                if isRunning(current) || isRelatedDataInUse(current) {
+                var inUse = await isRunning(current)
+                if !inUse { inUse = await isRelatedDataInUse(current) }
+                if inUse {
                     report.failures.append("\(app.name): related files are still in use by a running app or helper.")
                     break
                 }

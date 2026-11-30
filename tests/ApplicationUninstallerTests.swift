@@ -5,38 +5,39 @@ import Foundation
 struct ApplicationUninstallerTests {
     private let fixture: Fixture
 
-    static func main() throws {
-        let tests: [(String, (Self) throws -> Void)] = [
+    static func main() async throws {
+        let tests: [(String, (Self) async throws -> Void)] = [
             ("Scans eligible apps and exact related paths", { try $0.testListsEligibleAppsAndFindsOnlyExactRelatedPaths() }),
             ("Lists standalone Icon Composer without a package type when its executable is present", { try $0.testListsStandaloneIconComposer() }),
             ("Finds scripts, containers, and caches of declared app extensions", { try $0.testFindsIconComposerRelatedFiles() }),
             ("Counts versioned frameworks once even when symlinks are present", { try $0.testAppSizeCountsVersionedFramework() }),
-            ("Finds app data, recent documents, and declared helper caches", { try $0.testFindsExpandedRelatedFiles() }),
-            ("Finds Hex.app support and configuration while keeping Elixir Hex data", { try $0.testFindsHexData() }),
-            ("Finds Chrome profiles and caches without claiming other Google data", { try $0.testFindsChromeChannelData() }),
-            ("Moves only the selected Chrome profile and its cache", { try $0.testMovesOneChromeProfile() }),
-            ("Rejects a Chrome profile if its cache is redirected after review", { try $0.testRejectsChangedProfileCache() }),
+            ("Finds app data, recent documents, and declared helper caches", { try await $0.testFindsExpandedRelatedFiles() }),
+            ("Finds Hex.app support and configuration while keeping Elixir Hex data", { try await $0.testFindsHexData() }),
+            ("Deduplicates case-insensitive related paths", { try await $0.testDeduplicatesCaseInsensitiveRelatedPaths() }),
+            ("Finds Chrome profiles and caches without claiming other Google data", { try await $0.testFindsChromeChannelData() }),
+            ("Moves only the selected Chrome profile and its cache", { try await $0.testMovesOneChromeProfile() }),
+            ("Rejects a Chrome profile if its cache is redirected after review", { try await $0.testRejectsChangedProfileCache() }),
             ("Distinguishes a protected Chrome profile from an empty cache", { try $0.testProtectedRelatedSize() }),
-            ("Keeps a name match when another app claims it before uninstall", { try $0.testKeepsAmbiguousNameMatch() }),
-            ("Keeps a helper cache claimed by a separate app", { try $0.testKeepsSharedHelperCache() }),
-            ("Keeps the app and cache while a helper is running", { try $0.testKeepsAppWhenHelperIsRunning() }),
-            ("Quits an active app before moving any of its files", { try $0.testQuitsRunningAppBeforeMovingFiles() }),
+            ("Keeps a name match when another app claims it before uninstall", { try await $0.testKeepsAmbiguousNameMatch() }),
+            ("Keeps a helper cache claimed by a separate app", { try await $0.testKeepsSharedHelperCache() }),
+            ("Keeps the app and cache while a helper is running", { try await $0.testKeepsAppWhenHelperIsRunning() }),
+            ("Quits an active app before moving any of its files", { try await $0.testQuitsRunningAppBeforeMovingFiles() }),
             ("Recognizes only the selected app bundle and its nested helpers", { $0.testScopesRunningAppToBundle() }),
             ("Recognizes only declared Quick Look executables inside the selected bundle", { try $0.testRecognizesQuickLookExtension() }),
-            ("Retains shared data if another running copy uses it", { try $0.testRetainsDataInUse() }),
-            ("Moves only confirmed items", { try $0.testMovesOnlyConfirmedItems() }),
+            ("Retains shared data if another running copy uses it", { try await $0.testRetainsDataInUse() }),
+            ("Moves only confirmed items", { try await $0.testMovesOnlyConfirmedItems() }),
             ("Transitions between empty, files-only, and full application selection", { try $0.testApplicationSelectionModes() }),
-            ("Clears a selected cache while retaining the app and unselected data", { try $0.testClearsFilesWithoutUninstalling() }),
-            ("Keeps related files when a nested copy appears", { try $0.testKeepsSupportFilesWhenAnotherCopyAppearsAfterScan() }),
-            ("Keeps an app replaced after review", { try $0.testRefusesAppReplacedAfterScan() }),
-            ("Keeps files of a running or immovable app", { try $0.testKeepsRelatedFilesWhenAppIsRunningOrCannotBeMoved() }),
-            ("Keeps a redirected related file", { try $0.testRefusesRelatedFileRedirectedAfterScan() })
+            ("Clears a selected cache while retaining the app and unselected data", { try await $0.testClearsFilesWithoutUninstalling() }),
+            ("Keeps related files when a nested copy appears", { try await $0.testKeepsSupportFilesWhenAnotherCopyAppearsAfterScan() }),
+            ("Keeps an app replaced after review", { try await $0.testRefusesAppReplacedAfterScan() }),
+            ("Keeps files of a running or immovable app", { try await $0.testKeepsRelatedFilesWhenAppIsRunningOrCannotBeMoved() }),
+            ("Keeps a redirected related file", { try await $0.testRefusesRelatedFileRedirectedAfterScan() })
         ]
 
         for (name, test) in tests {
             let fixture = try Fixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
-            try test(Self(fixture: fixture))
+            try await test(Self(fixture: fixture))
             print("PASS \(name)")
         }
     }
@@ -99,7 +100,7 @@ struct ApplicationUninstallerTests {
         expectEqual(scanned.relatedFiles.filter { $0.kind == .applicationScripts }.count, 3)
     }
 
-    func testFindsExpandedRelatedFiles() throws {
+    func testFindsExpandedRelatedFiles() async throws {
         let id = "com.example.reader"
         let appURL = try fixture.createApp("Example Reader", id: id)
         try fixture.writeBundleInfo(at: appURL.appendingPathComponent("Contents/Frameworks/Reader Helper.app"),
@@ -126,7 +127,7 @@ struct ApplicationUninstallerTests {
                     Set([appCache.path, helperCache.path]))
 
         let chosen = app.relatedFiles.filter { $0.kind == .namedSupport || $0.kind == .recentDocuments }
-        let report = fixture.uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: chosen)]))
+        let report = await fixture.uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: chosen)]))
         expectEqual(report.movedApps, 1)
         expectEqual(report.movedRelatedFiles, 2)
         expect(report.failures.isEmpty)
@@ -136,7 +137,7 @@ struct ApplicationUninstallerTests {
         expect(FileManager.default.fileExists(atPath: project.path))
     }
 
-    func testFindsHexData() throws {
+    func testFindsHexData() async throws {
         let appURL = try fixture.createApp("Hex", id: "anomaly.hex")
         _ = try fixture.createApp("Hex CLI", id: "com.example.hex")
         let support = try fixture.createItem("Application Support/hex/settings.json", under: fixture.library)
@@ -155,7 +156,7 @@ struct ApplicationUninstallerTests {
         expectEqual(apps.first(where: { $0.bundleID == "com.example.hex" })?.relatedFiles.count, 0)
 
         let plan = RemovalPlan(items: [.init(app: app, relatedFiles: [related], scope: .relatedFiles)])
-        let report = fixture.uninstaller.remove(plan)
+        let report = await fixture.uninstaller.remove(plan)
         expectEqual(report.movedApps, 0)
         expectEqual(report.movedRelatedFiles, 1)
         expect(report.failures.isEmpty)
@@ -163,6 +164,22 @@ struct ApplicationUninstallerTests {
         expect(FileManager.default.fileExists(atPath: support.path))
         expect(FileManager.default.fileExists(atPath: packageData.path))
         expect(!FileManager.default.fileExists(atPath: configuration.path))
+    }
+
+    func testDeduplicatesCaseInsensitiveRelatedPaths() async throws {
+        _ = try fixture.createApp("Hex", id: "anomaly.hex")
+        let settings = try fixture.createItem("Application Support/Hex/settings.json", under: fixture.library)
+        let app = try fixture.scanApp()
+
+        expectEqual(app.relatedFiles.count, 1)
+        expectEqual(app.relatedFiles.first?.kind, .support)
+        expectEqual(app.relatedSize, 3)
+
+        let plan = RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles, scope: .relatedFiles)])
+        let report = await fixture.uninstaller.remove(plan)
+        expectEqual(report.movedRelatedFiles, 1)
+        expect(report.failures.isEmpty)
+        expect(!FileManager.default.fileExists(atPath: settings.path))
     }
 
     func testAppSizeCountsVersionedFramework() throws {
@@ -189,7 +206,7 @@ struct ApplicationUninstallerTests {
         expectEqual(app.size, Int64(info.count + payload.count))
     }
 
-    func testFindsChromeChannelData() throws {
+    func testFindsChromeChannelData() async throws {
         let stableApp = try fixture.createApp("Google Chrome", id: "com.google.Chrome")
         _ = try fixture.createApp("Google Chrome Beta", id: "com.google.Chrome.beta")
         let helper = stableApp.appendingPathComponent(
@@ -218,7 +235,7 @@ struct ApplicationUninstallerTests {
             .first(where: { $0.id == stable.id })?.isRunning == true)
         let profile = stable.relatedFiles.filter { $0.kind == .browserProfile }
 
-        let report = fixture.uninstaller.remove(RemovalPlan(items: [.init(app: stable, relatedFiles: profile)]))
+        let report = await fixture.uninstaller.remove(RemovalPlan(items: [.init(app: stable, relatedFiles: profile)]))
         expectEqual(report.movedApps, 1)
         expectEqual(report.movedRelatedFiles, 1)
         expect(report.failures.isEmpty)
@@ -253,7 +270,7 @@ struct ApplicationUninstallerTests {
         expect(!refreshed.hasIncompleteRelatedSizes)
     }
 
-    func testMovesOneChromeProfile() throws {
+    func testMovesOneChromeProfile() async throws {
         let appURL = try fixture.createApp("Google Chrome", id: "com.google.Chrome")
         let root = "Application Support/Google/Chrome"
         let target = try fixture.createItem("\(root)/Profile 4/Preferences")
@@ -281,8 +298,8 @@ struct ApplicationUninstallerTests {
 
         var running = fixture.uninstaller
         running.isRunning = { $0.bundleID == "com.google.Chrome" }
-        expectEqual(running.remove(plan).movedRelatedFiles, 0)
-        let report = fixture.uninstaller.remove(plan)
+        expectEqual(await running.remove(plan).movedRelatedFiles, 0)
+        let report = await fixture.uninstaller.remove(plan)
 
         expect(report.profileOnly)
         expectEqual(report.movedApps, 0)
@@ -296,7 +313,7 @@ struct ApplicationUninstallerTests {
         expectEqual(try Data(contentsOf: localState), profileList)
     }
 
-    func testRejectsChangedProfileCache() throws {
+    func testRejectsChangedProfileCache() async throws {
         _ = try fixture.createApp("Google Chrome", id: "com.google.Chrome")
         let preferences = try fixture.createItem("Application Support/Google/Chrome/Default/Preferences")
         let cacheFile = try fixture.createItem("Caches/Google/Chrome/Default/cache")
@@ -305,7 +322,7 @@ struct ApplicationUninstallerTests {
         let cache = cacheFile.deletingLastPathComponent()
         let plan = RemovalPlan(items: [.init(app: app, relatedFiles: profile.files, scope: .profile(profile))])
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: cache.path)
-        let blocked = fixture.uninstaller.remove(plan)
+        let blocked = await fixture.uninstaller.remove(plan)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cache.path)
         expectEqual(blocked.movedRelatedFiles, 0)
         expectEqual(blocked.failures.count, 1)
@@ -314,7 +331,7 @@ struct ApplicationUninstallerTests {
         try FileManager.default.moveItem(at: cache, to: redirected)
         try FileManager.default.createSymbolicLink(at: cache, withDestinationURL: redirected)
 
-        let report = fixture.uninstaller.remove(plan)
+        let report = await fixture.uninstaller.remove(plan)
         expectEqual(report.movedApps, 0)
         expectEqual(report.movedRelatedFiles, 0)
         expectEqual(report.failures.count, 1)
@@ -322,7 +339,7 @@ struct ApplicationUninstallerTests {
         expect(FileManager.default.fileExists(atPath: redirected.appendingPathComponent("cache").path))
     }
 
-    func testKeepsAmbiguousNameMatch() throws {
+    func testKeepsAmbiguousNameMatch() async throws {
         _ = try fixture.createApp("Example", id: "com.example.app")
         let support = try fixture.createItem("Application Support/Example/data")
         let app = try fixture.scanApp()
@@ -330,14 +347,14 @@ struct ApplicationUninstallerTests {
         _ = try fixture.createApp("Vendor/Example", id: "com.other.app", user: true)
         expect(fixture.inventory.scan(runningBundleIDs: []).allSatisfy { $0.relatedFiles.isEmpty })
 
-        let report = fixture.uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles)]))
+        let report = await fixture.uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles)]))
         expectEqual(report.movedApps, 1)
         expectEqual(report.movedRelatedFiles, 0)
         expectEqual(report.failures.count, 1)
         expect(FileManager.default.fileExists(atPath: support.path))
     }
 
-    func testKeepsSharedHelperCache() throws {
+    func testKeepsSharedHelperCache() async throws {
         let appURL = try fixture.createApp("Example", id: "com.example.app")
         let helperID = "com.example.app.helper"
         try fixture.writeBundleInfo(at: appURL.appendingPathComponent("Contents/Frameworks/Helper.app"),
@@ -348,14 +365,14 @@ struct ApplicationUninstallerTests {
         _ = try fixture.createApp("Helper", id: helperID, user: true)
         expect(fixture.inventory.scan(runningBundleIDs: []).allSatisfy { $0.relatedFiles.isEmpty })
 
-        let report = fixture.uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles)]))
+        let report = await fixture.uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles)]))
         expectEqual(report.movedApps, 1)
         expectEqual(report.movedRelatedFiles, 0)
         expectEqual(report.failures.count, 1)
         expect(FileManager.default.fileExists(atPath: cache.path))
     }
 
-    func testKeepsAppWhenHelperIsRunning() throws {
+    func testKeepsAppWhenHelperIsRunning() async throws {
         let appURL = try fixture.createApp("Example", id: "com.example.app")
         let helperID = "com.example.app.helper"
         try fixture.writeBundleInfo(at: appURL.appendingPathComponent("Contents/Frameworks/Helper.app"),
@@ -368,14 +385,14 @@ struct ApplicationUninstallerTests {
         var uninstaller = fixture.uninstaller
         uninstaller.isRunning = { $0.embeddedIDs.contains(helperID) }
         uninstaller.requestQuit = { _ in }
-        let report = uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles)]))
+        let report = await uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles)]))
         expect(report.movedApps == 0 && report.movedRelatedFiles == 0)
         expectEqual(report.failures.count, 1)
         expect(FileManager.default.fileExists(atPath: appURL.path))
         expect(FileManager.default.fileExists(atPath: cache.path))
     }
 
-    func testQuitsRunningAppBeforeMovingFiles() throws {
+    func testQuitsRunningAppBeforeMovingFiles() async throws {
         let appURL = try fixture.createApp("Example", id: "com.example.app")
         let cache = try fixture.createItem("Caches/com.example.app")
         let running = try fixture.createItem("running", under: fixture.root)
@@ -390,7 +407,7 @@ struct ApplicationUninstallerTests {
             expect(FileManager.default.fileExists(atPath: cache.path))
             try? FileManager.default.removeItem(at: running)
         }
-        let report = uninstaller.remove(plan)
+        let report = await uninstaller.remove(plan)
 
         expectEqual(report.movedApps, 1)
         expectEqual(report.movedRelatedFiles, 1)
@@ -436,13 +453,13 @@ struct ApplicationUninstallerTests {
         expect(!RunningApplications.isQuickLookExecutable(executable, in: target))
     }
 
-    func testRetainsDataInUse() throws {
+    func testRetainsDataInUse() async throws {
         let appURL = try fixture.createApp("Example", id: "com.example.app")
         let cache = try fixture.createItem("Caches/com.example.app")
         let app = try fixture.scanApp()
         var uninstaller = fixture.uninstaller
         uninstaller.isRelatedDataInUse = { _ in true }
-        let report = uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles)]))
+        let report = await uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles)]))
 
         expectEqual(report.movedApps, 1)
         expectEqual(report.movedRelatedFiles, 0)
@@ -471,12 +488,12 @@ struct ApplicationUninstallerTests {
         expectEqual(apps.first?.relatedFiles.filter { $0.kind == .cache }.map(\.url.path), [cache.path])
     }
 
-    func testMovesOnlyConfirmedItems() throws {
+    func testMovesOnlyConfirmedItems() async throws {
         let appURL = try fixture.createApp("Example", id: "com.example.app")
         let cache = try fixture.createItem("Caches/com.example.app")
         let settings = try fixture.createItem("Preferences/com.example.app.plist")
         let app = try fixture.scanApp()
-        let report = fixture.uninstaller.remove(
+        let report = await fixture.uninstaller.remove(
             RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles.filter { $0.kind == .cache })])
         )
 
@@ -520,7 +537,7 @@ struct ApplicationUninstallerTests {
         expect(selection.removalItem(for: app) == nil)
     }
 
-    func testClearsFilesWithoutUninstalling() throws {
+    func testClearsFilesWithoutUninstalling() async throws {
         let appURL = try fixture.createApp("Example", id: "com.example.app")
         let cache = try fixture.createItem("Caches/com.example.app")
         let settings = try fixture.createItem("Preferences/com.example.app.plist")
@@ -542,7 +559,7 @@ struct ApplicationUninstallerTests {
         let heldCache = fixture.root.appendingPathComponent("HeldCache")
         try FileManager.default.moveItem(at: cache, to: heldCache)
         uninstaller.requestQuit = { _ in expect(false) }
-        let stale = uninstaller.remove(plan)
+        let stale = await uninstaller.remove(plan)
         expectEqual(stale.movedRelatedFiles, 0)
         expectEqual(stale.failures.count, 1)
         expect(FileManager.default.fileExists(atPath: running.path))
@@ -551,7 +568,7 @@ struct ApplicationUninstallerTests {
             expect(FileManager.default.fileExists(atPath: cache.path))
             try? FileManager.default.removeItem(at: running)
         }
-        let report = uninstaller.remove(plan)
+        let report = await uninstaller.remove(plan)
 
         expectEqual(report.movedApps, 0)
         expectEqual(report.movedRelatedFiles, 1)
@@ -562,14 +579,14 @@ struct ApplicationUninstallerTests {
         expect(FileManager.default.fileExists(atPath: appURL.path))
     }
 
-    func testKeepsSupportFilesWhenAnotherCopyAppearsAfterScan() throws {
+    func testKeepsSupportFilesWhenAnotherCopyAppearsAfterScan() async throws {
         _ = try fixture.createApp("Example", id: "com.example.app")
         let cache = try fixture.createItem("Caches/com.example.app")
         let app = try fixture.scanApp()
         let copy = try fixture.createApp("Vendor/Copy", id: "com.example.app", user: true)
         expect(fixture.inventory.scan(runningBundleIDs: []).allSatisfy { $0.sharesSupportFiles && $0.relatedFiles.isEmpty })
 
-        let report = fixture.uninstaller.remove(
+        let report = await fixture.uninstaller.remove(
             RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles)])
         )
 
@@ -580,20 +597,20 @@ struct ApplicationUninstallerTests {
         expect(FileManager.default.fileExists(atPath: copy.path))
     }
 
-    func testRefusesAppReplacedAfterScan() throws {
+    func testRefusesAppReplacedAfterScan() async throws {
         let appURL = try fixture.createApp("Example", id: "com.example.app")
         let app = try fixture.scanApp()
         try FileManager.default.moveItem(at: appURL, to: fixture.root.appendingPathComponent("Original.app"))
         _ = try fixture.createApp("Example", id: "com.example.app")
 
-        let report = fixture.uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: [])]))
+        let report = await fixture.uninstaller.remove(RemovalPlan(items: [.init(app: app, relatedFiles: [])]))
 
         expectEqual(report.movedApps, 0)
         expectEqual(report.failures.count, 1)
         expect(FileManager.default.fileExists(atPath: appURL.path))
     }
 
-    func testKeepsRelatedFilesWhenAppIsRunningOrCannotBeMoved() throws {
+    func testKeepsRelatedFilesWhenAppIsRunningOrCannotBeMoved() async throws {
         let appURL = try fixture.createApp("Example", id: "com.example.app")
         let cache = try fixture.createItem("Caches/com.example.app")
         let app = try fixture.scanApp()
@@ -601,14 +618,14 @@ struct ApplicationUninstallerTests {
         var uninstaller = fixture.uninstaller
         uninstaller.isRunning = { _ in true }
         uninstaller.requestQuit = { _ in }
-        let stillRunning = uninstaller.remove(plan)
+        let stillRunning = await uninstaller.remove(plan)
         expectEqual(stillRunning.movedApps, 0)
         expectEqual(stillRunning.movedRelatedFiles, 0)
         expect(stillRunning.failures.first?.contains("still running") == true)
 
         uninstaller.isRunning = { _ in false }
         uninstaller.moveToTrash = { _ in throw CocoaError(.fileWriteNoPermission) }
-        let report = uninstaller.remove(plan)
+        let report = await uninstaller.remove(plan)
 
         expectEqual(report.movedApps, 0)
         expectEqual(report.movedRelatedFiles, 0)
@@ -617,7 +634,7 @@ struct ApplicationUninstallerTests {
         expect(FileManager.default.fileExists(atPath: cache.path))
     }
 
-    func testRefusesRelatedFileRedirectedAfterScan() throws {
+    func testRefusesRelatedFileRedirectedAfterScan() async throws {
         _ = try fixture.createApp("Example", id: "com.example.app")
         let cache = try fixture.createItem("Caches/com.example.app")
         let app = try fixture.scanApp()
@@ -626,7 +643,7 @@ struct ApplicationUninstallerTests {
         try FileManager.default.moveItem(at: caches, to: destination)
         try FileManager.default.createSymbolicLink(at: caches, withDestinationURL: destination)
 
-        let report = fixture.uninstaller.remove(
+        let report = await fixture.uninstaller.remove(
             RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles)])
         )
 

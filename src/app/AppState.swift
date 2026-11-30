@@ -68,7 +68,7 @@ final class AppState: ObservableObject {
         isRemoving = true
         let uninstaller = ApplicationUninstaller(inventory: inventory)
         let result = await Task.detached(priority: .userInitiated) {
-            uninstaller.remove(plan)
+            await uninstaller.remove(plan)
         }.value
         await loadInventory()
         isRemoving = false
@@ -77,7 +77,11 @@ final class AppState: ObservableObject {
 
     private func loadInventory() async {
         let inventory = self.inventory
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.lowercased() })
+        let running = Set(
+            NSWorkspace.shared.runningApplications
+                .filter { !$0.isTerminated }
+                .compactMap { $0.bundleIdentifier?.lowercased() }
+        )
         apps = await Task.detached(priority: .userInitiated) {
             inventory.scan(runningBundleIDs: running)
         }.value
