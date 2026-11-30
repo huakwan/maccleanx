@@ -56,6 +56,7 @@ maccleanx/
 │   ├── models/
 │   │   ├── InstalledApplication.swift # Sendable models (InstalledApplication, ChromeProfile, RelatedFile, RemovalPlan)
 │   │   ├── ApplicationSelection.swift # Per-app / per-file selection coverage state
+│   │   ├── AppSlimmer.swift           # SlimArchitecture, SlimmableBinary, SlimmableApplication, AppSlimPlan, AppSlimReport
 │   │   ├── AppUpdate.swift            # AppUpdateSource, AppUpdateStatus, AppUpdateResult, AppUpdateSummary, AppVersionComparator
 │   │   ├── Homebrew.swift             # HomebrewEnvironment, HomebrewCatalogPackage, HomebrewCommandResult
 │   │   ├── OrphanedFiles.swift        # OrphanedFile, OrphanedRemovalPlan, OrphanedRemovalReport
@@ -63,6 +64,7 @@ maccleanx/
 │   │   └── SystemJunk.swift           # JunkCategoryID, JunkItem, JunkCleanPlan, JunkCleanReport
 │   ├── services/
 │   │   ├── ApplicationInventory.swift   # App bundle scanning, FileIdentity, size measurement
+│   │   ├── AppSlimmerService.swift      # Pure-Swift FAT32/FAT64 Universal binary thinning, safety filters, rollback
 │   │   ├── RelatedFileDiscovery.swift   # Library, cache, Hex.app, and Chrome profile discovery
 │   │   ├── ApplicationUninstaller.swift # Pre-flight validation, quitting, trashing, RemovalReport
 │   │   ├── AppUpdateService.swift       # App Store, Sparkle XML, and Homebrew Cask update checking
@@ -75,11 +77,13 @@ maccleanx/
 │       ├── main/                        # MainSplitView, SectionTheme, SidebarStorageFooter
 │       ├── junk/                        # SystemJunkView and permanent-clean confirmation sheet
 │       ├── orphans/                     # OrphanedFilesView and confirmation sheet
+│       ├── slimmer/                     # AppSlimmerView and confirmation sheet
 │       ├── uninstaller/                 # App list, details, progress, checkboxes, confirmation/report views
 │       ├── updates/                     # AppUpdatesView and Homebrew adoption confirmation sheet
 │       └── homebrew/                    # HomebrewView and CLI session runner
 └── tests/
     ├── ApplicationUninstallerTests.swift # Standalone @main fixture-based test runner
+    ├── AppSlimmerTests.swift             # Universal FAT32/FAT64 thinning, risk hiding, TOCTOU, and rollback tests
     ├── AppUpdateTests.swift              # Version comparator, Sparkle XML, Cask catalog, and eligibility tests
     ├── HomebrewTests.swift               # Validation, parser, catalog, and CLI routing tests
     ├── OrphanedFilesTests.swift          # Orphan discovery and removal tests
@@ -101,6 +105,7 @@ maccleanx/
 3. **Deletion Safety & TOCTOU Checks**
    - Application uninstaller always moves items to Trash (`FileManager.default.trashItem`) after user confirmation (`SelectionRemovalConfirmation` / `ProfileRemovalConfirmation`), never permanently deleting app data.
    - System Junk permanently deletes only after explicit confirmation (`JunkCleanConfirmationSheet`), strictly gated by `SystemJunkService.allowedRoots` under `homeDirectory`, `protectedNames`/`protectedWords` (except inside `.Trash`), `skipOrphanTerms` and direct-child enforcement for `orphanedRoots`, and `FileIdentity` + `URL.hasUnredirectedPath` re-verification immediately before removal.
+   - App Slimmer hides all risky/unwritable apps (Apple, App Store `_MASReceipt`, System/Kernel Extensions, Rosetta, integrity-sensitive denylist, and any non-writable/locked binary), parses `FAT_MAGIC` / `FAT_MAGIC_64` in pure Swift, streams target slices atomically preserving permissions and xattrs, and verifies `codesign --verify --deep --strict` afterward with full byte-for-byte rollback if verification fails.
    - Re-verify `FileIdentity` (`device`, `inode`, `creationDate`) and `URL.hasUnredirectedPath` (reject symlinks/path redirections) immediately before trashing or deleting.
    - Protect MacCleanX itself (`com.huakwan.maccleanx`, `com.huakwan.maccleanx.dev`) and Apple system apps (except standalone `com.apple.IconComposer`).
    - Exclude browser web-app shims (`CrAppModeShortcutID` / `CrAppModeShortcutURL`) in `ApplicationInventory.appBundle(at:)` so PWAs like YouTube or Google Meet are omitted from Applications and App Updates.

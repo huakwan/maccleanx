@@ -15,12 +15,12 @@ make run
 
 ### Commands
 
-| Command | Description |
-| :--- | :--- |
-| `make run` | Builds and launches `build/MacCleanX.app`. |
-| `make build` | Builds `build/MacCleanX.app` for the current Mac architecture. |
-| `make dev` | Builds or reopens `build/MacCleanXDev.app` with Hot Reload enabled. |
-| `make test` | Runs fixture-based filesystem and uninstaller tests (`build/test_runner`). |
+| Command                 | Description                                                                                                                                   |
+| :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make run`              | Builds and launches `build/MacCleanX.app`.                                                                                                    |
+| `make build`            | Builds `build/MacCleanX.app` for the current Mac architecture.                                                                                |
+| `make dev`              | Builds or reopens `build/MacCleanXDev.app` with Hot Reload enabled.                                                                           |
+| `make test`             | Runs fixture-based filesystem and uninstaller tests (`build/test_runner`).                                                                    |
 | `make clear-icon-cache` | Refreshes Launch Services registration for existing MacCleanX and MacCleanX Dev builds and restarts the current user's Dock if it is running. |
 
 The build refreshes the icon after signing and before any launch. Reopening an existing Dev build skips the refresh.
@@ -47,6 +47,12 @@ The build refreshes the icon after signing and before any launch. Reopening an e
 - Excludes browser web-app shims (such as Chrome PWAs carrying `CrAppModeShortcutID` or `CrAppModeShortcutURL`).
 - Search by app name or bundle ID and sort by name or combined size (app bundle plus discovered related files).
 - Removal summaries reflect the selected app and/or selected related files.
+
+### App Slimmer
+
+- Auto-scans on open to list safe, writable Universal apps (`FAT_MAGIC` / `FAT_MAGIC_64`) with at least 1 MB of unused architecture slices.
+- Automatically hides Apple apps (including Icon Composer), Mac App Store apps (`_MASReceipt`), apps with System or Kernel Extensions, Rosetta-preferred apps (`LSArchitecturePriority`), integrity-sensitive denylisted apps, and any app with non-writable, locked, or symlink-redirected binaries.
+- Quits running apps, performs TOCTOU `FileIdentity` checks, streams target slices atomically while preserving POSIX permissions and extended attributes (`xattr`), runs `codesign --verify --deep --strict` afterward, and automatically restores all original binaries if signature verification fails (no `.lproj` translation pruning).
 
 ### App Updates
 
@@ -110,12 +116,15 @@ make dev
 ├── resources/      # App icon (MacCleanX.icns)
 ├── src/
 │   ├── app/        # App entry point, AppState, and Dev Hot Reload
-│   ├── models/     # Application, update, orphan, Homebrew, storage, and System Junk models
-│   ├── services/   # Inventory, update checking, related-file, storage, System Junk, orphan, Homebrew, and uninstaller services
-│   └── views/      # SwiftUI split view (main/, junk/, orphans/, uninstaller/, updates/, homebrew/)
-└── tests/          # Temporary-fixture uninstaller, System Junk, orphan, Homebrew, and App Update tests
+│   ├── models/     # Application, App Slimmer, update, orphan, Homebrew, storage, and System Junk models
+│   ├── services/   # Inventory, App Slimmer, update checking, related-file, storage, System Junk, orphan, Homebrew, and uninstaller services
+│   └── views/      # SwiftUI split view (main/, junk/, orphans/, slimmer/, uninstaller/, updates/, homebrew/)
+└── tests/          # Temporary-fixture uninstaller, App Slimmer, System Junk, orphan, Homebrew, and App Update tests
 ```
 
 ## Credits
 
-The project layout and local build follow MailX. The uninstaller layout, System Junk categories, and per-menu themes draw on [MacSweep by Nihal Ahmed](https://github.com/nihal4/macsweep), and orphaned-file reverse-path discovery draws on [Pearcleaner by Alin Lupascu](https://github.com/alienator88/Pearcleaner).
+MacCleanX was inspired by two projects.
+
+- The uninstaller layout, System Junk categories, and section themes were inspired by [MacSweep by Nihal Ahmed](https://github.com/nihal4/macsweep).
+- The approach to finding leftover files from uninstalled apps was inspired by [Pearcleaner by Alin Lupascu](https://github.com/alienator88/Pearcleaner).
