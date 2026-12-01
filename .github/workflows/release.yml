@@ -2,8 +2,8 @@ name: Release MacZestKit
 
 on:
   push:
-    branches:
-      - main
+    tags:
+      - 'v[0-9]*'
   workflow_dispatch:
     inputs:
       tag:
@@ -11,26 +11,7 @@ on:
         required: false
 
 jobs:
-  release-please:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      version: ${{ steps.release.outputs.version }}
-    steps:
-      - name: Run Release Please
-        id: release
-        uses: googleapis/release-please-action@v4
-        with:
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-
   build-and-publish:
-    needs: release-please
-    if: ${{ needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch' }}
     runs-on: macos-15
     permissions:
       contents: write
@@ -38,18 +19,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.release-please.outputs.tag_name || github.event.inputs.tag || github.ref }}
+          ref: ${{ github.event.inputs.tag || github.ref }}
           fetch-depth: 0
 
       - name: Resolve and validate release version
         id: meta
         env:
-          RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
           file_version="$(tr -d '[:space:]' < VERSION)"
-          if [[ -n "$RELEASE_TAG" ]]; then
-            tag="$RELEASE_TAG"
+          if [[ ! "$file_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid VERSION '$file_version' (expected X.Y.Z)." >&2
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            tag="$REF_NAME"
           elif [[ -n "$INPUT_TAG" ]]; then
             tag="$INPUT_TAG"
           else

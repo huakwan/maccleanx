@@ -36,11 +36,16 @@ MacZestKit checks GitHub Releases on launch and adds an **Update Available** ban
 
 ### Publishing a Release
 
-Versioning and changelogs are automated with **Release Please** (`.github/workflows/release.yml`):
+Releases are created locally with `make` and published by GitHub Actions (`.github/workflows/release.yml`) only when a version tag (`v*`) is pushed. Normal code pushes to `main` do not trigger the release workflow.
 
-1. Push [Conventional Commits](https://www.conventionalcommits.org/) (`fix:`, `feat:`, `feat!:`) to `main`.
-2. Release Please automatically opens or updates a Release PR that bumps `VERSION`, `.release-please-manifest.json`, and `CHANGELOG.md` (use a `Release-As: X.Y.Z` footer in a commit if you want to set a specific version).
-3. Merging the Release PR creates the `v*` tag and GitHub Release, runs `make test`, builds Universal `.dmg` and `.zip` archives with `.sha256` checksums, attaches them with English installation notes, and updates `Casks/maczestkit.rb`.
+1. Bump `VERSION`, commit it, and create an annotated `vX.Y.Z` tag:
+   - `make release` (bumps the patch version, e.g. `1.1.2` → `1.1.3`)
+   - `make release-minor` (bumps the minor version, e.g. `1.1.2` → `1.2.0`)
+   - `make release-major` (bumps the major version, e.g. `1.1.2` → `2.0.0`)
+   - `make release VERSION=X.Y.Z` (sets an explicit version)
+   - Add `DRY_RUN=1` to preview the bump and recent commits without modifying git, or `PUSH=1` to push immediately.
+2. Push the commit and tag to trigger the workflow (`git push origin main --follow-tags`, or pass `PUSH=1`).
+3. GitHub Actions runs `make test`, builds Universal `.dmg` and `.zip` archives with `.sha256` checksums, publishes the GitHub Release, and updates `Casks/maczestkit.rb` on `main`.
 
 ## Quick Start
 
@@ -57,6 +62,9 @@ make run
 | `make dev`              | Builds or reopens `build/MacZestKitDev.app` with Hot Reload enabled.                                                                            |
 | `make install`          | Builds `build/MacZestKit.app` and installs it to `/Applications/MacZestKit.app`.                                                                |
 | `make dmg`              | Builds a Universal (`arm64` + `x86_64`) `MacZestKit.app` and packages `.dmg` + `.zip` archives with `.sha256` checksums.                        |
+| `make release`          | Bumps `VERSION` (`patch` by default, or `VERSION=X.Y.Z` / `BUMP=minor\|major`), commits, and tags `vX.Y.Z` (supports `DRY_RUN=1`, `PUSH=1`).      |
+| `make release-minor`    | Bumps the minor version in `VERSION`, commits, and creates tag `vX.Y.0` (supports `DRY_RUN=1`, `PUSH=1`).                                       |
+| `make release-major`    | Bumps the major version in `VERSION`, commits, and creates tag `vX.0.0` (supports `DRY_RUN=1`, `PUSH=1`).                                       |
 | `make test`             | Runs fixture-based filesystem and uninstaller tests (`build/test_runner`).                                                                      |
 | `make clear-icon-cache` | Refreshes Launch Services registration for existing MacZestKit and MacZestKit Dev builds and restarts the current user's Dock if it is running. |
 

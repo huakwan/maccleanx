@@ -1,4 +1,4 @@
-.PHONY: build run dev install dmg test clear-icon-cache
+.PHONY: build run dev install dmg release release-minor release-major test clear-icon-cache
 
 APP_NAME := MacZestKit
 BUILD_APP := build/$(APP_NAME).app
@@ -30,6 +30,15 @@ install: build
 
 dmg:
 	./scripts/build-dmg.sh
+
+release:
+	./scripts/release.sh $(if $(VERSION),$(VERSION),$(or $(BUMP),patch)) $(if $(filter 1 true yes,$(PUSH)),--push) $(if $(filter 1 true yes,$(DRY_RUN)),--dry-run)
+
+release-minor:
+	./scripts/release.sh minor $(if $(filter 1 true yes,$(PUSH)),--push) $(if $(filter 1 true yes,$(DRY_RUN)),--dry-run)
+
+release-major:
+	./scripts/release.sh major $(if $(filter 1 true yes,$(PUSH)),--push) $(if $(filter 1 true yes,$(DRY_RUN)),--dry-run)
 
 test:
 	mkdir -p build/module-cache
