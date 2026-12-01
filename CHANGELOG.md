@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.2](https://github.com/huakwan/maczestkit/compare/v1.1.1...v1.1.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* cask remove --no-quarantine flag and clear quarantine in postflight ([0496267](https://github.com/huakwan/maczestkit/commit/0496267c59a23ad1492812d521a94ddc0764b0cd))
+
 ## [1.1.1](https://github.com/huakwan/maczestkit/compare/v1.1.0...v1.1.1) (2026-12-01)
 
 
