@@ -1,0 +1,25 @@
+# Changelog
+
+## [1.1.0](https://github.com/huakwan/maczestkit/compare/v1.0.0...v1.1.0) (2026-12-01)
+
+
+### Features
+
+* app add macos uninstaller with hot reload and tests ([0155e6d](https://github.com/huakwan/maczestkit/commit/0155e6d0b390f2c43a5eb20d7fc635daf87947f8))
+* app add new icon and menu bar quick access ([cef3b83](https://github.com/huakwan/maczestkit/commit/cef3b83ba44b1e337961c23e21f79f7b67ce9d77))
+* build bundle MacCleanX app icon ([9840088](https://github.com/huakwan/maczestkit/commit/9840088151dd4c986d6b9b612909febdabe12121))
+* devenvs add dev environment cleaner and row polish ([7d7119e](https://github.com/huakwan/maczestkit/commit/7d7119e79b8355aeb5d2b657472172606ef77ef5))
+* homebrew add manager with cli runner and nav guard ([a02e782](https://github.com/huakwan/maczestkit/commit/a02e7822d7953a2701c67075333c25b19112e7ae))
+* junk add system junk cleaner with orphaned files ([e93d24d](https://github.com/huakwan/maczestkit/commit/e93d24d99cf5865d9f8482ddfbac15e9f46c58a0))
+* launch add launch services manager and orphan trash ([3f22889](https://github.com/huakwan/maczestkit/commit/3f22889de2e227cc2df3d96345ea62d434d7cc1f))
+* orphans split orphaned files into dedicated menu ([3b99281](https://github.com/huakwan/maczestkit/commit/3b99281a5d4c60d8b6d42a816b2fde9eeca2cd42))
+* sidebar add live disk space and trash footer ([7caf289](https://github.com/huakwan/maczestkit/commit/7caf2897c0ba302ffee43ca999e3e70e1bb7908f))
+* slimmer add universal app thinning with rollback ([1da0a2c](https://github.com/huakwan/maczestkit/commit/1da0a2c6bf4eabfa0441a5a03d689e2cf00fb6d3))
+* updater add github self-updater and sidebar footer ([c546c07](https://github.com/huakwan/maczestkit/commit/c546c077ac25793f3ca77b79d6a4d31c0f61a9cd))
+* updates add app update checker and brew adoption ([4e53f56](https://github.com/huakwan/maczestkit/commit/4e53f56c9c39607f20fa0c085898855e155a8730))
+
+
+### Bug Fixes
+
+* uninstaller dedupe apfs paths and make quit async ([8acf0a2](https://github.com/huakwan/maczestkit/commit/8acf0a20c1d0247dc979311779cae10ec7c66623))
+* window track header drag across stacked displays ([44f35d8](https://github.com/huakwan/maczestkit/commit/44f35d83d72a93a0150ac3e4d4612d43481deb54))
