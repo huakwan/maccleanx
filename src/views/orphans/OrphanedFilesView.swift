@@ -336,15 +336,13 @@ struct OrphanedFilesView: View {
                             orphanRow(item)
                         }
                     }
-                    .padding(14)
+                    .padding(.vertical, 2)
                 }
                 .scrollIndicators(.never)
                 .accessibilityLabel("Orphaned Files")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppPalette.surface, in: RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(AppPalette.border) }
     }
 
     private func orphanRow(_ item: OrphanedFile) -> some View {
@@ -358,25 +356,18 @@ struct OrphanedFilesView: View {
             .toggleStyle(SelectionCheckboxStyle())
             .labelsHidden()
 
-            Button {
-                NSWorkspace.shared.activateFileViewerSelecting([item.url])
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(item.url.displayPath)
-                        .font(.caption2)
-                        .foregroundStyle(theme.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(item.url.displayPath)
+                    .font(.caption2)
+                    .foregroundStyle(theme.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            .buttonStyle(.plain)
-            .help("Click to reveal in Finder")
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(item.location)
                 .font(.caption2.weight(.medium))
@@ -389,6 +380,8 @@ struct OrphanedFilesView: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(theme.secondary)
                 .frame(minWidth: 64, alignment: .trailing)
+
+            FinderRevealButton(url: item.url)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)

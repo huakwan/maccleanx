@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum AppPalette {
@@ -89,6 +90,17 @@ struct SectionTheme: Equatable {
         accentDeep: Color(red: 178.0 / 255, green: 84.0 / 255, blue: 78.0 / 255),
         secondary: Color(red: 0.95, green: 0.85, blue: 0.84)
     )
+
+    static let devEnvironments = SectionTheme(
+        backgroundStart: Color(red: 10.0 / 255, green: 34.0 / 255, blue: 52.0 / 255),
+        backgroundEnd: Color(red: 14.0 / 255, green: 116.0 / 255, blue: 144.0 / 255),
+        backgroundGlow: Color(red: 56.0 / 255, green: 189.0 / 255, blue: 248.0 / 255),
+        sidebarTop: Color(red: 6.0 / 255, green: 22.0 / 255, blue: 36.0 / 255),
+        sidebarBottom: Color(red: 10.0 / 255, green: 62.0 / 255, blue: 82.0 / 255),
+        accent: Color(red: 86.0 / 255, green: 212.0 / 255, blue: 245.0 / 255),
+        accentDeep: Color(red: 14.0 / 255, green: 138.0 / 255, blue: 170.0 / 255),
+        secondary: Color(red: 0.74, green: 0.89, blue: 0.95)
+    )
 }
 
 extension SidebarSection {
@@ -99,6 +111,7 @@ extension SidebarSection {
         case .applications: .applications
         case .appSlimmer: .appSlimmer
         case .appUpdates: .appUpdates
+        case .devEnvironments: .devEnvironments
         case .homebrew: .homebrew
         }
     }
@@ -136,6 +149,12 @@ struct MainSplitView: View {
                         .task {
                             guard !state.hasCheckedAppUpdates else { return }
                             await state.checkAppUpdates()
+                        }
+                case .devEnvironments:
+                    DevEnvironmentsView(state: state)
+                        .task {
+                            guard !state.hasScannedDevEnvironments else { return }
+                            await state.scanDevEnvironments()
                         }
                 case .homebrew:
                     HomebrewView(state: state)
@@ -253,5 +272,38 @@ struct MainSplitView: View {
             )
             .animation(.easeInOut(duration: 0.3), value: state.selectedSection)
         }
+    }
+}
+
+struct FinderRevealButton: View {
+    let url: URL
+    private typealias LocalState<Value> = SwiftUI.State<Value>
+    @LocalState private var isHovering = false
+
+    var body: some View {
+        Button {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } label: {
+            Image(systemName: "folder")
+                .font(.system(size: 11, weight: .medium))
+                .frame(width: 26, height: 24)
+        }
+        .buttonStyle(FinderRevealButtonStyle(isHovering: isHovering))
+        .onHover { isHovering = $0 }
+        .help("Show in Finder")
+        .accessibilityLabel("Show \(url.lastPathComponent) in Finder")
+    }
+}
+
+private struct FinderRevealButtonStyle: ButtonStyle {
+    let isHovering: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let opacity: Double = configuration.isPressed ? 0.22 : isHovering ? 0.14 : 0.08
+        configuration.label
+            .foregroundStyle(.white.opacity(0.9))
+            .background(Color.white.opacity(opacity), in: RoundedRectangle(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(AppPalette.border) }
+            .contentShape(RoundedRectangle(cornerRadius: 6))
     }
 }

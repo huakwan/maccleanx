@@ -391,25 +391,18 @@ struct SystemJunkView: View {
             .toggleStyle(SelectionCheckboxStyle())
             .labelsHidden()
 
-            Button {
-                NSWorkspace.shared.activateFileViewerSelecting([item.url])
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(item.url.displayPath)
-                        .font(.caption2)
-                        .foregroundStyle(theme.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(item.url.displayPath)
+                    .font(.caption2)
+                    .foregroundStyle(theme.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            .buttonStyle(.plain)
-            .help("Click to reveal in Finder")
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if item.isInUse {
                 Text("In use")
@@ -423,6 +416,8 @@ struct SystemJunkView: View {
             Text(formattedSize(item.size))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(theme.secondary)
+
+            FinderRevealButton(url: item.url)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)

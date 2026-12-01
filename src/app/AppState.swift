@@ -8,6 +8,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case applications
     case appSlimmer
     case appUpdates
+    case devEnvironments
     case homebrew
 
     var id: Self { self }
@@ -19,6 +20,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .applications: "Applications"
         case .appSlimmer: "App Slimmer"
         case .appUpdates: "App Updates"
+        case .devEnvironments: "Dev Environments"
         case .homebrew: "Homebrew"
         }
     }
@@ -30,6 +32,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .applications: "shippingbox"
         case .appSlimmer: "scissors"
         case .appUpdates: "arrow.down.app"
+        case .devEnvironments: "terminal"
         case .homebrew: "mug"
         }
     }
@@ -43,6 +46,7 @@ final class AppState: ObservableObject {
     private let orphanedService = OrphanedFilesService.current
     private let slimmerService = AppSlimmerService.current
     private let appUpdateService = AppUpdateService.current
+    private let devEnvService = DevEnvironmentsService.current
     private let homebrewService = HomebrewService.current
 
     @Published var selectedSection: SidebarSection = .systemJunk
@@ -85,6 +89,25 @@ final class AppState: ObservableObject {
     @Published private(set) var isSlimmingApps = false
     @Published var appSlimConfirmation: AppSlimPlan?
 
+    @Published private(set) var devEnvironmentGroups: [DevEnvironmentGroup] = []
+    @Published private(set) var devEnvironmentStage: DevEnvironmentStage = .results
+    @Published private(set) var isScanningDevEnvironments = false
+    private(set) var hasScannedDevEnvironments = false
+    @Published private(set) var isCleaningDevEnvironments = false
+    @Published var focusedDevEnvironment: DevEnvironmentFocus = .all
+    @Published var devEnvironmentRemovalConfirmation: DevEnvironmentRemovalPlan?
+    @Published private(set) var orphanedWorkspaces: [DevEnvironmentID: [OrphanedIDEWorkspace]] = [:]
+    @Published private(set) var isScanningWorkspaces = false
+    @Published private(set) var scannedWorkspaceIDEs: Set<DevEnvironmentID> = []
+    @Published var workspaceRemovalConfirmation: OrphanedWorkspaceRemovalPlan?
+    @Published private(set) var pipPythonPath = ""
+    @Published private(set) var pipPackages: [PipPackageInfo] = []
+    @Published private(set) var isScanningPipPackages = false
+    @Published private(set) var hasScannedPipPackages = false
+    @Published private(set) var isUninstallingPipPackages = false
+    @Published var pipErrorMessage: String?
+    @Published var pipUninstallConfirmation: PipUninstallPlan?
+
     @Published var selectedHomebrewTab: HomebrewTab = .maintenance
     @Published private(set) var homebrewStatus: HomebrewStatusSnapshot?
     @Published private(set) var hasLoadedHomebrew = false
@@ -116,6 +139,10 @@ final class AppState: ObservableObject {
     private var junkScanTask: Task<[JunkCategory], Never>?
     private var orphanScanTask: Task<[OrphanedFile], Never>?
     private var slimmerScanTask: Task<[SlimmableApplication], Never>?
+    private var devEnvScanTask: Task<[DevEnvironmentGroup], Never>?
+    private var workspaceScanTask: Task<[OrphanedIDEWorkspace], Never>?
+    private var pipScanTask: Task<Result<[PipPackageInfo], Error>, Never>?
+    private var pipSizeTask: Task<Void, Never>?
     private var appUpdateCheckTask: Task<AppUpdateSummary, Never>?
     private var homebrewLoadTask: Task<HomebrewStatusSnapshot, Never>?
     private var homebrewCleanupPreviewTask: Task<HomebrewCleanupPreview, Never>?
@@ -125,6 +152,7 @@ final class AppState: ObservableObject {
     var isJunkBusy: Bool { isScanningJunk || isCleaningJunk }
     var isOrphanBusy: Bool { isScanningOrphans || isRemovingOrphans }
     var isSlimmerBusy: Bool { isScanningSlimmer || isSlimmingApps }
+    var isDevEnvBusy: Bool { isScanningDevEnvironments || isCleaningDevEnvironments || isUninstallingPipPackages }
     var isHomebrewBusy: Bool {
         isLoadingHomebrew
             || isPreviewingHomebrewCleanup
@@ -144,6 +172,9 @@ final class AppState: ObservableObject {
         }
         if isRemovingOrphans {
             return "Moving orphaned files to Trash is in progress. Please wait until it finishes before switching sections."
+        }
+        if isCleaningDevEnvironments || isUninstallingPipPackages {
+            return "Development environment cleanup is in progress. Please wait until it finishes before switching sections."
         }
         if homebrewActiveOperation != nil || (homebrewCLISession?.isFinished == false) {
             return "A Homebrew command is currently running. Please wait until it finishes before switching sections."
@@ -183,6 +214,18 @@ final class AppState: ObservableObject {
             slimmerScanTask?.cancel()
             slimmerScanTask = nil
             isScanningSlimmer = false
+        case .devEnvironments:
+            devEnvScanTask?.cancel()
+            devEnvScanTask = nil
+            isScanningDevEnvironments = false
+            workspaceScanTask?.cancel()
+            workspaceScanTask = nil
+            isScanningWorkspaces = false
+            pipScanTask?.cancel()
+            pipScanTask = nil
+            isScanningPipPackages = false
+            pipSizeTask?.cancel()
+            pipSizeTask = nil
         case .homebrew:
             homebrewLoadTask?.cancel()
             homebrewLoadTask = nil
@@ -230,6 +273,31 @@ final class AppState: ObservableObject {
 
     var appSlimPlan: AppSlimPlan {
         AppSlimPlan(apps: selectedSlimmableApps)
+    }
+
+    var devEnvTotalSize: Int64 {
+        devEnvironmentGroups.reduce(0) { $0 + $1.totalSize }
+    }
+
+    var devEnvTotalPathCount: Int {
+        devEnvironmentGroups.reduce(0) { $0 + $1.items.count }
+    }
+
+    var devEnvSelectedCount: Int {
+        devEnvironmentGroups.reduce(0) { $0 + $1.selectedCount }
+    }
+
+    var devEnvSelectedSize: Int64 {
+        devEnvironmentGroups.reduce(0) { $0 + $1.selectedSize }
+    }
+
+    func devEnvRemovalPlan(mode: DevEnvironmentRemovalMode = .moveFolderToTrash) -> DevEnvironmentRemovalPlan {
+        let items = devEnvironmentGroups.flatMap { $0.items.filter(\.isSelected) }
+        return DevEnvironmentRemovalPlan(items: items, mode: mode)
+    }
+
+    var selectedPipPackages: [PipPackageInfo] {
+        pipPackages.filter(\.isSelected)
     }
 
     var focusedJunkCategory: JunkCategory {
@@ -606,6 +674,283 @@ final class AppState: ObservableObject {
 
     func dismissSlimmerDone() {
         slimmerStage = .results
+    }
+
+    // MARK: - Dev Environments
+
+    func scanDevEnvironments() async {
+        guard !isDevEnvBusy else { return }
+        devEnvironmentRemovalConfirmation = nil
+        isScanningDevEnvironments = true
+
+        let service = self.devEnvService
+        let task = Task.detached(priority: .userInitiated) {
+            service.scan()
+        }
+        devEnvScanTask = task
+        let scanned = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled, devEnvScanTask != nil else {
+            return
+        }
+        devEnvScanTask = nil
+        devEnvironmentGroups = scanned
+        devEnvironmentStage = .results
+        hasScannedDevEnvironments = true
+        isScanningDevEnvironments = false
+    }
+
+    func toggleDevEnvItem(_ itemURL: URL) {
+        guard !isDevEnvBusy else { return }
+        for groupIndex in devEnvironmentGroups.indices {
+            if let itemIndex = devEnvironmentGroups[groupIndex].items.firstIndex(where: { $0.url == itemURL }) {
+                devEnvironmentGroups[groupIndex].items[itemIndex].isSelected.toggle()
+                return
+            }
+        }
+    }
+
+    func toggleDevEnvGroup(_ environmentID: DevEnvironmentID) {
+        guard !isDevEnvBusy,
+              let groupIndex = devEnvironmentGroups.firstIndex(where: { $0.id == environmentID }) else {
+            return
+        }
+        let shouldSelect = devEnvironmentGroups[groupIndex].selectionState != .all
+        for itemIndex in devEnvironmentGroups[groupIndex].items.indices {
+            devEnvironmentGroups[groupIndex].items[itemIndex].isSelected = shouldSelect
+        }
+    }
+
+    func setAllDevEnvSelection(in environmentID: DevEnvironmentID?, selected: Bool) {
+        guard !isDevEnvBusy else { return }
+        for groupIndex in devEnvironmentGroups.indices {
+            if let environmentID, devEnvironmentGroups[groupIndex].id != environmentID {
+                continue
+            }
+            for itemIndex in devEnvironmentGroups[groupIndex].items.indices {
+                devEnvironmentGroups[groupIndex].items[itemIndex].isSelected = selected
+            }
+        }
+    }
+
+    func requestRemoveDevEnvironments(mode: DevEnvironmentRemovalMode = .moveFolderToTrash) {
+        guard !isDevEnvBusy, activeInProgressMessage == nil, !isEmptyingTrash else { return }
+        let plan = devEnvRemovalPlan(mode: mode)
+        guard !plan.items.isEmpty else { return }
+        devEnvironmentRemovalConfirmation = plan
+    }
+
+    func confirmRemoveDevEnvironments(_ plan: DevEnvironmentRemovalPlan) async {
+        guard devEnvironmentRemovalConfirmation?.id == plan.id,
+              !isDevEnvBusy, activeInProgressMessage == nil, !isEmptyingTrash else {
+            return
+        }
+        devEnvironmentRemovalConfirmation = nil
+        isCleaningDevEnvironments = true
+
+        let service = self.devEnvService
+        let report = await Task.detached(priority: .userInitiated) {
+            service.remove(plan)
+        }.value
+
+        let rescanned = await Task.detached(priority: .userInitiated) {
+            service.scan()
+        }.value
+
+        devEnvironmentGroups = rescanned
+        await refreshStorage(forceTrashScan: true)
+        devEnvironmentStage = .done(report)
+        isCleaningDevEnvironments = false
+    }
+
+    func dismissDevEnvDone() {
+        devEnvironmentStage = .results
+    }
+
+    func scanOrphanedWorkspaces(for environmentID: DevEnvironmentID) async {
+        guard environmentID.supportsWorkspaceCleaner, !isScanningWorkspaces, !isCleaningDevEnvironments else { return }
+        isScanningWorkspaces = true
+
+        let service = self.devEnvService
+        let task = Task.detached(priority: .userInitiated) {
+            service.scanOrphanedWorkspaces(for: environmentID)
+        }
+        workspaceScanTask = task
+        let found = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled, workspaceScanTask != nil else {
+            return
+        }
+        workspaceScanTask = nil
+        orphanedWorkspaces[environmentID] = found
+        scannedWorkspaceIDEs.insert(environmentID)
+        isScanningWorkspaces = false
+    }
+
+    func requestRemoveWorkspaces(ide: DevEnvironmentID, workspaces: [OrphanedIDEWorkspace]) {
+        guard !isDevEnvBusy, activeInProgressMessage == nil, !isEmptyingTrash, !workspaces.isEmpty else { return }
+        workspaceRemovalConfirmation = OrphanedWorkspaceRemovalPlan(ideTitle: ide.title, workspaces: workspaces)
+    }
+
+    func confirmRemoveWorkspaces(_ plan: OrphanedWorkspaceRemovalPlan) async {
+        guard workspaceRemovalConfirmation?.id == plan.id,
+              !isDevEnvBusy, activeInProgressMessage == nil, !isEmptyingTrash else {
+            return
+        }
+        workspaceRemovalConfirmation = nil
+        isCleaningDevEnvironments = true
+
+        let service = self.devEnvService
+        let report = await Task.detached(priority: .userInitiated) {
+            service.removeOrphanedWorkspaces(plan)
+        }.value
+
+        let affectedIDEs = Set(plan.workspaces.map(\.environmentID))
+        for ide in affectedIDEs {
+            orphanedWorkspaces[ide]?.removeAll { !$0.url.lstatExists }
+        }
+        let rescanned = await Task.detached(priority: .userInitiated) {
+            service.scan()
+        }.value
+        devEnvironmentGroups = rescanned
+        await refreshStorage(forceTrashScan: true)
+        if report.failedCount > 0 {
+            devEnvironmentStage = .done(report)
+        }
+        isCleaningDevEnvironments = false
+    }
+
+    func initializePipPythonIfNeeded() {
+        guard pipPythonPath.isEmpty else { return }
+        pipPythonPath = devEnvService.detectPythonPath()
+    }
+
+    func setPipPythonPath(_ path: String) {
+        pipSizeTask?.cancel()
+        pipSizeTask = nil
+        pipScanTask?.cancel()
+        pipScanTask = nil
+        isScanningPipPackages = false
+        pipPythonPath = path
+        pipPackages = []
+        hasScannedPipPackages = false
+        pipErrorMessage = nil
+    }
+
+    func scanPipPackages(measureSizes: Bool = false) async {
+        initializePipPythonIfNeeded()
+        guard !isScanningPipPackages, !isUninstallingPipPackages else { return }
+        pipSizeTask?.cancel()
+        pipSizeTask = nil
+        isScanningPipPackages = true
+        pipErrorMessage = nil
+
+        let pythonPath = pipPythonPath
+        let service = self.devEnvService
+        let task = Task.detached(priority: .userInitiated) {
+            service.listPipPackages(pythonPath: pythonPath)
+        }
+        pipScanTask = task
+        let result = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled, pipScanTask != nil else {
+            return
+        }
+        pipScanTask = nil
+        switch result {
+        case .success(let packages):
+            pipPackages = packages
+            hasScannedPipPackages = true
+        case .failure(let error):
+            pipPackages = []
+            hasScannedPipPackages = true
+            pipErrorMessage = error.localizedDescription
+        }
+        isScanningPipPackages = false
+
+        if measureSizes, !pipPackages.isEmpty {
+            await loadPipPackageSizes()
+        }
+    }
+
+    func loadPipPackageSizes() async {
+        guard !pipPackages.isEmpty else { return }
+        pipSizeTask?.cancel()
+        let pythonPath = pipPythonPath
+        let service = self.devEnvService
+        let targets = pipPackages.filter { $0.sizeBytes == nil }.map(\.name)
+        guard !targets.isEmpty else { return }
+
+        let task = Task { [weak self] in
+            for name in targets {
+                if Task.isCancelled { return }
+                let bytes = await Task.detached(priority: .utility) {
+                    service.measurePipPackageSize(pythonPath: pythonPath, packageName: name)
+                }.value
+                if Task.isCancelled { return }
+                await MainActor.run {
+                    guard let self,
+                          let index = self.pipPackages.firstIndex(where: { $0.name == name }) else {
+                        return
+                    }
+                    self.pipPackages[index].sizeBytes = bytes
+                }
+            }
+        }
+        pipSizeTask = task
+        await task.value
+    }
+
+    func togglePipPackage(_ packageID: String) {
+        guard !isUninstallingPipPackages,
+              let index = pipPackages.firstIndex(where: { $0.id == packageID }) else {
+            return
+        }
+        pipPackages[index].isSelected.toggle()
+    }
+
+    func requestUninstallPipPackages(_ packages: [PipPackageInfo]) {
+        guard !isDevEnvBusy, activeInProgressMessage == nil, !packages.isEmpty else { return }
+        initializePipPythonIfNeeded()
+        pipUninstallConfirmation = PipUninstallPlan(pythonPath: pipPythonPath, packages: packages)
+    }
+
+    func confirmUninstallPipPackages(_ plan: PipUninstallPlan) async {
+        guard pipUninstallConfirmation?.id == plan.id,
+              !isDevEnvBusy, activeInProgressMessage == nil else {
+            return
+        }
+        pipUninstallConfirmation = nil
+        isUninstallingPipPackages = true
+        pipErrorMessage = nil
+
+        let service = self.devEnvService
+        let result = await Task.detached(priority: .userInitiated) {
+            service.uninstallPipPackages(plan)
+        }.value
+
+        if result.succeeded {
+            let removedIDs = Set(plan.packages.map(\.id))
+            pipPackages.removeAll { removedIDs.contains($0.id) }
+            let rescanned = await Task.detached(priority: .userInitiated) {
+                service.scan()
+            }.value
+            devEnvironmentGroups = rescanned
+            await refreshStorage(forceTrashScan: false)
+        } else {
+            let detail = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            pipErrorMessage = detail.isEmpty ? result.stdout : detail
+        }
+        isUninstallingPipPackages = false
     }
 
     // MARK: - Homebrew
@@ -997,7 +1342,7 @@ final class AppState: ObservableObject {
     }
 
     func handleEmptyTrashTap() {
-        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps, trashStatus.hasItems else { return }
+        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps, !isCleaningDevEnvironments, trashStatus.hasItems else { return }
 
         if isConfirmingEmptyTrash {
             confirmResetTask?.cancel()
@@ -1017,7 +1362,7 @@ final class AppState: ObservableObject {
     }
 
     private func emptyTrash() async {
-        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps else { return }
+        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps, !isCleaningDevEnvironments else { return }
         isEmptyingTrash = true
         emptyNoteResetTask?.cancel()
         emptyNoteResetTask = nil

@@ -51,6 +51,7 @@ struct ApplicationUninstallerTests {
         try await HomebrewTests.runAll()
         try await AppUpdateTests.runAll()
         try await AppSlimmerTests.runAll()
+        try await DevEnvironmentsTests.runAll()
     }
 
     func testListsStandaloneIconComposer() throws {
