@@ -47,6 +47,17 @@ struct SectionTheme: Equatable {
         secondary: Color(red: 0.72, green: 0.90, blue: 0.84)
     )
 
+    static let largeOldFiles = SectionTheme(
+        backgroundStart: Color(red: 69.0 / 255, green: 24.0 / 255, blue: 16.0 / 255),
+        backgroundEnd: Color(red: 191.0 / 255, green: 85.0 / 255, blue: 28.0 / 255),
+        backgroundGlow: Color(red: 255.0 / 255, green: 159.0 / 255, blue: 69.0 / 255),
+        sidebarTop: Color(red: 44.0 / 255, green: 15.0 / 255, blue: 10.0 / 255),
+        sidebarBottom: Color(red: 108.0 / 255, green: 46.0 / 255, blue: 15.0 / 255),
+        accent: Color(red: 255.0 / 255, green: 159.0 / 255, blue: 69.0 / 255),
+        accentDeep: Color(red: 191.0 / 255, green: 85.0 / 255, blue: 28.0 / 255),
+        secondary: Color(red: 0.96, green: 0.84, blue: 0.74)
+    )
+
     static let orphanedFiles = SectionTheme(
         backgroundStart: Color(red: 22.0 / 255, green: 18.0 / 255, blue: 74.0 / 255),
         backgroundEnd: Color(red: 85.0 / 255, green: 60.0 / 255, blue: 200.0 / 255),
@@ -118,6 +129,7 @@ extension SidebarSection {
     var theme: SectionTheme {
         switch self {
         case .systemJunk: .systemJunk
+        case .largeOldFiles: .largeOldFiles
         case .orphanedFiles: .orphanedFiles
         case .applications: .applications
         case .appSlimmer: .appSlimmer
@@ -150,6 +162,8 @@ struct MainSplitView: View {
                 switch state.selectedSection {
                 case .systemJunk:
                     SystemJunkView(state: state)
+                case .largeOldFiles:
+                    LargeOldFilesView(state: state)
                 case .orphanedFiles:
                     OrphanedFilesView(state: state)
                 case .applications:

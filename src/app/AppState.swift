@@ -4,6 +4,7 @@ import SwiftUI
 
 enum SidebarSection: String, CaseIterable, Identifiable {
     case systemJunk
+    case largeOldFiles
     case orphanedFiles
     case applications
     case appSlimmer
@@ -17,6 +18,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .systemJunk: "System Junk"
+        case .largeOldFiles: "Large & Old Files"
         case .orphanedFiles: "Orphaned Files"
         case .applications: "Applications"
         case .appSlimmer: "App Slimmer"
@@ -30,6 +32,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .systemJunk: "sparkles"
+        case .largeOldFiles: "folder.fill"
         case .orphanedFiles: "folder.badge.questionmark"
         case .applications: "shippingbox"
         case .appSlimmer: "scissors"
@@ -41,11 +44,29 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     }
 }
 
+private final class LargeOldScanCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+}
+
 @MainActor
 final class AppState: ObservableObject {
     private let inventory = ApplicationInventory.current
     private let storageService = SystemStorageService.current
     private let junkService = SystemJunkService.current
+    private let largeOldFilesService = LargeOldFilesService.current
     private let orphanedService = OrphanedFilesService.current
     private let slimmerService = AppSlimmerService.current
     private let appUpdateService = AppUpdateService.current
@@ -90,6 +111,18 @@ final class AppState: ObservableObject {
     @Published private(set) var isScanningOrphans = false
     @Published private(set) var isRemovingOrphans = false
     @Published var orphanedRemovalConfirmation: OrphanedRemovalPlan?
+
+    @Published private(set) var largeOldFiles: [LargeOldFile] = []
+    @Published private(set) var largeOldFilesStage: LargeOldFilesStage = .intro
+    @Published var largeOldMinThreshold: LargeFileThreshold = .mb100
+    @Published var largeOldSelectedKind: LargeFileKind?
+    @Published var largeOldOnlyOld = false
+    @Published var largeOldSort: LargeFileSort = .size
+    @Published private(set) var isScanningLargeOldFiles = false
+    @Published private(set) var largeOldScanCheckedCount = 0
+    @Published private(set) var largeOldScanWasPartial = false
+    @Published private(set) var isRemovingLargeOldFiles = false
+    @Published var largeOldRemovalConfirmation: LargeOldRemovalPlan?
 
     @Published private(set) var slimmableApps: [SlimmableApplication] = []
     @Published private(set) var slimmerStage: AppSlimmerStage = .results
@@ -155,6 +188,8 @@ final class AppState: ObservableObject {
     private var emptyNoteResetTask: Task<Void, Never>?
     private var appScanTask: Task<[InstalledApplication], Never>?
     private var junkScanTask: Task<[JunkCategory], Never>?
+    private var largeOldScanTask: Task<LargeOldScanResult, Never>?
+    private var largeOldScanCancellation: LargeOldScanCancellation?
     private var orphanScanTask: Task<[OrphanedFile], Never>?
     private var slimmerScanTask: Task<[SlimmableApplication], Never>?
     private var devEnvScanTask: Task<[DevEnvironmentGroup], Never>?
@@ -170,6 +205,7 @@ final class AppState: ObservableObject {
     var isBusy: Bool { isScanning || isRemoving || isUpdatingSelf }
     var isUpdatingSelf: Bool { selfUpdateState.isActive }
     var isJunkBusy: Bool { isScanningJunk || isCleaningJunk }
+    var isLargeOldBusy: Bool { isScanningLargeOldFiles || isRemovingLargeOldFiles }
     var isOrphanBusy: Bool { isScanningOrphans || isRemovingOrphans }
     var isSlimmerBusy: Bool { isScanningSlimmer || isSlimmingApps }
     var isDevEnvBusy: Bool { isScanningDevEnvironments || isCleaningDevEnvironments || isUninstallingPipPackages }
@@ -195,6 +231,9 @@ final class AppState: ObservableObject {
         }
         if isRemovingOrphans {
             return "Moving orphaned files to Trash is in progress. Please wait until it finishes before switching sections."
+        }
+        if isRemovingLargeOldFiles {
+            return "Moving large files to Trash is in progress. Please wait until it finishes before switching sections."
         }
         if isCleaningDevEnvironments || isUninstallingPipPackages {
             return "Development environment cleanup is in progress. Please wait until it finishes before switching sections."
@@ -232,6 +271,12 @@ final class AppState: ObservableObject {
             junkScanTask?.cancel()
             junkScanTask = nil
             isScanningJunk = false
+        case .largeOldFiles:
+            largeOldScanCancellation?.cancel()
+            largeOldScanCancellation = nil
+            largeOldScanTask?.cancel()
+            largeOldScanTask = nil
+            isScanningLargeOldFiles = false
         case .orphanedFiles:
             orphanScanTask?.cancel()
             orphanScanTask = nil
@@ -279,6 +324,22 @@ final class AppState: ObservableObject {
 
     var orphanedTotalSize: Int64 {
         orphanedFiles.reduce(0) { $0 + $1.size }
+    }
+
+    var largeOldTotalSize: Int64 {
+        largeOldFiles.reduce(0) { $0 + $1.size }
+    }
+
+    var largeOldCount: Int {
+        largeOldFiles.count
+    }
+
+    var largeOldSelectedCount: Int {
+        largeOldFiles.filter(\.isSelected).count
+    }
+
+    var largeOldSelectedSize: Int64 {
+        largeOldFiles.filter(\.isSelected).reduce(0) { $0 + $1.size }
     }
 
     var orphanedSelectedCount: Int {
@@ -489,7 +550,7 @@ final class AppState: ObservableObject {
     }
 
     func requestRemoval() {
-        guard !isBusy, !isEmptyingTrash, !isCleaningJunk, !isSlimmingApps, report == nil, confirmation == nil else { return }
+        guard !isBusy, !isEmptyingTrash, !isCleaningJunk, !isRemovingLargeOldFiles, !isSlimmingApps, report == nil, confirmation == nil else { return }
         let plan = selection
         guard !plan.items.isEmpty else { return }
         confirmation = plan
@@ -547,7 +608,7 @@ final class AppState: ObservableObject {
     }
 
     func requestCleanSystemJunk() {
-        guard !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans, !isSlimmingApps else { return }
+        guard !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans, !isRemovingLargeOldFiles, !isSlimmingApps else { return }
         let plan = junkCleanPlan
         guard !plan.items.isEmpty else { return }
         junkCleanConfirmation = plan
@@ -555,7 +616,7 @@ final class AppState: ObservableObject {
 
     func confirmCleanSystemJunk(_ plan: JunkCleanPlan) async {
         guard junkCleanConfirmation?.id == plan.id,
-              !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans, !isSlimmingApps else {
+              !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans, !isRemovingLargeOldFiles, !isSlimmingApps else {
             return
         }
         junkCleanConfirmation = nil
@@ -613,7 +674,7 @@ final class AppState: ObservableObject {
     }
 
     func requestRemoveOrphanedFiles() {
-        guard !isOrphanBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isSlimmingApps else { return }
+        guard !isOrphanBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingLargeOldFiles, !isSlimmingApps else { return }
         let plan = orphanedRemovalPlan
         guard !plan.items.isEmpty else { return }
         orphanedRemovalConfirmation = plan
@@ -621,7 +682,7 @@ final class AppState: ObservableObject {
 
     func confirmRemoveOrphanedFiles(_ plan: OrphanedRemovalPlan) async {
         guard orphanedRemovalConfirmation?.id == plan.id,
-              !isOrphanBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isSlimmingApps else {
+              !isOrphanBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingLargeOldFiles, !isSlimmingApps else {
             return
         }
         orphanedRemovalConfirmation = nil
@@ -640,6 +701,138 @@ final class AppState: ObservableObject {
 
     func dismissOrphanedDone() {
         orphanedStage = .results
+    }
+
+    // MARK: - Large & Old Files
+
+    func scanLargeOldFiles() async {
+        guard !isLargeOldBusy else { return }
+        largeOldRemovalConfirmation = nil
+        largeOldScanCheckedCount = 0
+        largeOldScanWasPartial = false
+        isScanningLargeOldFiles = true
+
+        let minBytes = largeOldMinThreshold.minBytes
+        let service = self.largeOldFilesService
+        let cancellation = LargeOldScanCancellation()
+        largeOldScanCancellation = cancellation
+
+        let onProgress: @Sendable (Int) -> Void = { [weak self] count in
+            Task { @MainActor [weak self] in
+                guard let self, self.isScanningLargeOldFiles else { return }
+                self.largeOldScanCheckedCount = count
+            }
+        }
+
+        let task = Task.detached(priority: .userInitiated) {
+            service.scan(
+                minBytes: minBytes,
+                isCancelled: { cancellation.isCancelled || Task.isCancelled },
+                onProgress: onProgress
+            )
+        }
+        largeOldScanTask = task
+
+        let result = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            cancellation.cancel()
+            task.cancel()
+        }
+
+        guard !Task.isCancelled, !task.isCancelled, largeOldScanTask != nil else {
+            return
+        }
+        largeOldScanTask = nil
+        largeOldScanCancellation = nil
+        largeOldFiles = result.files
+        largeOldScanCheckedCount = result.checkedCount
+        largeOldScanWasPartial = result.wasCancelled
+        if let selectedKind = largeOldSelectedKind,
+           !result.files.contains(where: { $0.kind == selectedKind }) {
+            largeOldSelectedKind = nil
+        }
+        largeOldFilesStage = .results
+        isScanningLargeOldFiles = false
+    }
+
+    func stopLargeOldFilesScan() {
+        guard isScanningLargeOldFiles else { return }
+        largeOldScanCancellation?.cancel()
+    }
+
+    func toggleLargeOldOnlyOld() {
+        guard !isLargeOldBusy else { return }
+        largeOldOnlyOld.toggle()
+        if largeOldOnlyOld, let selectedKind = largeOldSelectedKind {
+            let ageFiles = filterLargeOldFilesByAge(largeOldFiles, oldOnly: true)
+            if !ageFiles.contains(where: { $0.kind == selectedKind }) {
+                largeOldSelectedKind = nil
+            }
+        }
+    }
+
+    func resetLargeOldFilesToIntro() {
+        guard !isLargeOldBusy else { return }
+        largeOldRemovalConfirmation = nil
+        largeOldFiles = []
+        largeOldSelectedKind = nil
+        largeOldOnlyOld = false
+        largeOldScanWasPartial = false
+        largeOldScanCheckedCount = 0
+        largeOldFilesStage = .intro
+    }
+
+    func setLargeOldFileSelected(_ url: URL, selected: Bool) {
+        guard !isLargeOldBusy,
+              let index = largeOldFiles.firstIndex(where: { $0.url == url }) else {
+            return
+        }
+        largeOldFiles[index].isSelected = selected
+    }
+
+    func clearLargeOldFileSelection() {
+        guard !isLargeOldBusy else { return }
+        for index in largeOldFiles.indices {
+            largeOldFiles[index].isSelected = false
+        }
+    }
+
+    func requestRemoveLargeOldFiles(visibleURLs: Set<URL>) {
+        guard !isLargeOldBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps else {
+            return
+        }
+        let selected = largeOldFiles.filter(\.isSelected)
+        guard !selected.isEmpty else { return }
+        let hiddenCount = selected.filter { !visibleURLs.contains($0.url) }.count
+        largeOldRemovalConfirmation = LargeOldRemovalPlan(items: selected, hiddenSelectedCount: hiddenCount)
+    }
+
+    func confirmRemoveLargeOldFiles(_ plan: LargeOldRemovalPlan) async {
+        guard largeOldRemovalConfirmation?.id == plan.id,
+              !isLargeOldBusy, !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps else {
+            return
+        }
+        largeOldRemovalConfirmation = nil
+        isRemovingLargeOldFiles = true
+
+        let service = self.largeOldFilesService
+        let report = await Task.detached(priority: .userInitiated) {
+            service.remove(plan)
+        }.value
+
+        largeOldFiles.removeAll { !$0.url.lstatExists }
+        if let selectedKind = largeOldSelectedKind,
+           !largeOldFiles.contains(where: { $0.kind == selectedKind }) {
+            largeOldSelectedKind = nil
+        }
+        await refreshStorage(forceTrashScan: true)
+        largeOldFilesStage = .done(report)
+        isRemovingLargeOldFiles = false
+    }
+
+    func dismissLargeOldFilesDone() {
+        largeOldFilesStage = .results
     }
 
     // MARK: - Launch Services
@@ -1501,7 +1694,7 @@ final class AppState: ObservableObject {
     }
 
     func handleEmptyTrashTap() {
-        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps, !isCleaningDevEnvironments, trashStatus.hasItems else { return }
+        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isRemovingLargeOldFiles, !isSlimmingApps, !isCleaningDevEnvironments, trashStatus.hasItems else { return }
 
         if isConfirmingEmptyTrash {
             confirmResetTask?.cancel()
@@ -1521,7 +1714,7 @@ final class AppState: ObservableObject {
     }
 
     private func emptyTrash() async {
-        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps, !isCleaningDevEnvironments, !isRemovingLaunchServices else { return }
+        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isRemovingLargeOldFiles, !isSlimmingApps, !isCleaningDevEnvironments, !isRemovingLaunchServices else { return }
         isEmptyingTrash = true
         emptyNoteResetTask?.cancel()
         emptyNoteResetTask = nil
@@ -1549,7 +1742,7 @@ final class AppState: ObservableObject {
     }
 
     private func remove(_ plan: RemovalPlan) async {
-        guard !isBusy, !isEmptyingTrash, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps, report == nil, !plan.items.isEmpty else { return }
+        guard !isBusy, !isEmptyingTrash, !isCleaningJunk, !isRemovingOrphans, !isRemovingLargeOldFiles, !isSlimmingApps, report == nil, !plan.items.isEmpty else { return }
         confirmation = nil
         isRemoving = true
         let uninstaller = ApplicationUninstaller(inventory: inventory)
