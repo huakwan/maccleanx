@@ -52,6 +52,7 @@ final class AppState: ObservableObject {
     private let devEnvService = DevEnvironmentsService.current
     private let launchServicesService = LaunchServicesService.current
     private let homebrewService = HomebrewService.current
+    private let selfUpdateService = SelfUpdateService.current
 
     @Published var selectedSection: SidebarSection = .systemJunk
     @Published var navigationBlockedMessage: String?
@@ -70,6 +71,10 @@ final class AppState: ObservableObject {
     @Published private(set) var hasCheckedAppUpdates = false
     @Published var appHomebrewUpdateConfirmation: AppHomebrewUpdatePlan?
     @Published var appUpdateActionError: String?
+
+    @Published private(set) var selfUpdateState: SelfUpdateState = .idle
+    @Published var showsSelfUpdateSheet = false
+    private var hasCheckedSelfUpdateOnLaunch = false
 
     @Published private(set) var junkCategories: [JunkCategory] = JunkCategoryID.allCases.map {
         JunkCategory(id: $0, items: [])
@@ -162,7 +167,8 @@ final class AppState: ObservableObject {
     private var homebrewCleanupPreviewTask: Task<HomebrewCleanupPreview, Never>?
     private var homebrewCatalogTask: Task<[HomebrewCatalogPackage], Error>?
 
-    var isBusy: Bool { isScanning || isRemoving }
+    var isBusy: Bool { isScanning || isRemoving || isUpdatingSelf }
+    var isUpdatingSelf: Bool { selfUpdateState.isActive }
     var isJunkBusy: Bool { isScanningJunk || isCleaningJunk }
     var isOrphanBusy: Bool { isScanningOrphans || isRemovingOrphans }
     var isSlimmerBusy: Bool { isScanningSlimmer || isSlimmingApps }
@@ -1584,5 +1590,97 @@ final class AppState: ObservableObject {
             focusedAppID = nil
         }
         return true
+    }
+
+    // MARK: - In-App Self-Update
+
+    var currentAppVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+    }
+
+    var availableSelfUpdate: SelfUpdateRelease? {
+        switch selfUpdateState {
+        case .available(let release),
+             .downloading(let release, _),
+             .verifying(let release),
+             .installing(let release):
+            return release
+        case .failed(_, let release):
+            return release
+        case .idle, .checking, .upToDate:
+            return nil
+        }
+    }
+
+    func checkForSelfUpdate(userInitiated: Bool) async {
+        if !userInitiated {
+            #if MACZESTKIT_DEV
+            return
+            #endif
+            guard !hasCheckedSelfUpdateOnLaunch else { return }
+            hasCheckedSelfUpdateOnLaunch = true
+        } else {
+            showsSelfUpdateSheet = true
+        }
+
+        guard !selfUpdateState.isActive else { return }
+        selfUpdateState = .checking
+
+        let service = selfUpdateService
+        let version = currentAppVersion
+        let result = await Task.detached(priority: .utility) {
+            await service.checkForUpdates(currentVersion: version)
+        }.value
+
+        switch result {
+        case .updateAvailable(let release):
+            selfUpdateState = .available(release)
+        case .upToDate(let currentVer, let latestVer):
+            selfUpdateState = userInitiated ? .upToDate(currentVersion: currentVer, latestVersion: latestVer) : .idle
+        case .failed(let message):
+            selfUpdateState = userInitiated ? .failed(message: message, release: nil) : .idle
+        }
+    }
+
+    func installSelfUpdate(_ release: SelfUpdateRelease) async {
+        guard !selfUpdateState.isActive else { return }
+        #if MACZESTKIT_DEV
+        selfUpdateState = .failed(message: SelfUpdateError.cannotUpdateDevBuild.localizedDescription, release: release)
+        return
+        #endif
+
+        selfUpdateState = .downloading(release, progress: nil)
+        let service = selfUpdateService
+        let onProgress: @Sendable (Double?) -> Void = { [weak self] progress in
+            Task { @MainActor [weak self] in
+                guard let self, case .downloading(let active, _) = self.selfUpdateState, active == release else { return }
+                self.selfUpdateState = .downloading(release, progress: progress)
+            }
+        }
+        let onVerifying: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, case .downloading(let active, _) = self.selfUpdateState, active == release else { return }
+                self.selfUpdateState = .verifying(release)
+            }
+        }
+        do {
+            let stagedURL = try await Task.detached(priority: .userInitiated) {
+                try await service.downloadAndStageUpdate(
+                    release,
+                    onProgress: onProgress,
+                    onVerifying: onVerifying
+                )
+            }.value
+
+            selfUpdateState = .installing(release)
+            try service.scheduleInstall(
+                stagedApp: stagedURL,
+                targetApp: Bundle.main.bundleURL,
+                currentPID: ProcessInfo.processInfo.processIdentifier
+            )
+            NSApp.terminate(nil)
+        } catch {
+            selfUpdateState = .failed(message: error.localizedDescription, release: release)
+        }
     }
 }

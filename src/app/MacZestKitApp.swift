@@ -160,6 +160,9 @@ struct MacZestKitApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(after: .appSettings) {
+                Button("Check for Updates…") {
+                    NotificationCenter.default.post(name: .macZestKitCheckForUpdates, object: nil)
+                }
                 Button("Full Disk Access…", action: openFullDiskAccess)
                 Toggle("Show Menu Bar Icon", isOn: $showsMenuBarIcon)
             }

@@ -189,6 +189,13 @@ struct MainSplitView: View {
         .tint(activeTheme.accent)
         .ignoresSafeArea(.container, edges: .top)
         .task { await state.monitorStorage() }
+        .task { await state.checkForSelfUpdate(userInitiated: false) }
+        .onReceive(NotificationCenter.default.publisher(for: .macZestKitCheckForUpdates)) { _ in
+            Task { await state.checkForSelfUpdate(userInitiated: true) }
+        }
+        .sheet(isPresented: $state.showsSelfUpdateSheet) {
+            SelfUpdateSheet(state: state)
+        }
         .alert(
             "Operation in Progress",
             isPresented: Binding(
@@ -283,11 +290,49 @@ struct MainSplitView: View {
 
             Spacer()
 
-            SidebarStorageFooter(state: state)
+            if let release = state.availableSelfUpdate {
+                Button {
+                    state.showsSelfUpdateSheet = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(activeTheme.accent)
+                        Text("Update Available · v\(release.version)")
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(AppPalette.surface, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(activeTheme.accent.opacity(0.45))
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+            }
+
+            VStack(spacing: 10) {
+                SidebarStorageFooter(state: state)
+
+                let appVersion = AppVersionComparator.normalize(state.currentAppVersion)
+                Link(destination: URL(string: "https://github.com/huakwan/maczestkit")!) {
+                    Text(appVersion.isEmpty ? "by hu@KwaN" : "v\(appVersion) · by hu@KwaN")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(activeTheme.secondary.opacity(0.68))
+                        .frame(maxWidth: .infinity)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .help("Created by hu@KwaN")
+            }
         }
         .padding(.horizontal, 14)
         .padding(.top, 44)
-        .padding(.bottom, 20)
+        .padding(.bottom, 14)
         .frame(maxHeight: .infinity)
         .background {
             LinearGradient(
