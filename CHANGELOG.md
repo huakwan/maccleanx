@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.1](https://github.com/huakwan/maczestkit/compare/v1.1.0...v1.1.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* cask remove stray character at end of file ([cd7c025](https://github.com/huakwan/maczestkit/commit/cd7c0255589a4f1f9d2f7dbd92e73f6ea74a8fbb))
+* services simplify permission check for swift compiler ([135ddae](https://github.com/huakwan/maczestkit/commit/135ddaedf604d4d5626399cc6ac8d5b17d15f97e))
+
 ## [1.1.0](https://github.com/huakwan/maczestkit/compare/v1.0.0...v1.1.0) (2026-12-01)
 
 
