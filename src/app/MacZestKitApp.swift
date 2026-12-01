@@ -3,12 +3,123 @@ import SwiftUI
 
 #if !MACZESTKIT_RELOAD_LIBRARY
 private typealias LocalState<Value> = SwiftUI.State<Value>
+private let menuBarIconPreference = "showsMenuBarIcon"
+
+private final class MacZestKitAppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem?
+    private var statusItemVisibility: NSKeyValueObservation?
+    private var openWindow: (() -> Void)?
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        guard statusItem?.isVisible == true else { return true }
+        sender.setActivationPolicy(.accessory)
+        return false
+    }
+
+    func updateStatusItem(isVisible: Bool, icon: NSImage?, openWindow: @escaping () -> Void) {
+        guard isVisible else {
+            if let statusItem {
+                statusItemVisibility = nil
+                NSStatusBar.system.removeStatusItem(statusItem)
+                self.statusItem = nil
+            }
+            self.openWindow = nil
+            restoreDockIcon()
+            return
+        }
+
+        self.openWindow = openWindow
+        guard statusItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        guard let button = item.button else {
+            NSStatusBar.system.removeStatusItem(item)
+            return
+        }
+        button.image = icon
+        button.title = icon == nil ? "Z" : ""
+        button.toolTip = "MacZestKit"
+        button.setAccessibilityLabel("MacZestKit")
+        button.target = self
+        button.action = #selector(handleStatusClick(_:))
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.behavior = .removalAllowed
+        statusItem = item
+        statusItemVisibility = item.observe(\.isVisible, options: [.new]) { [weak self] _, change in
+            guard change.newValue == false else { return }
+            Task { @MainActor [weak self] in
+                guard self?.statusItem?.isVisible == false else { return }
+                UserDefaults.standard.set(false, forKey: menuBarIconPreference)
+                self?.restoreDockIcon()
+            }
+        }
+    }
+
+    @discardableResult
+    func restoreDockIcon() -> Bool {
+        NSApp.activationPolicy() == .accessory && NSApp.setActivationPolicy(.regular)
+    }
+
+    @objc private func handleStatusClick(_ button: NSStatusBarButton) {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp ||
+            (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
+            let menu = NSMenu()
+            menu.addItem(withTitle: "Open MacZestKit", action: #selector(openMainWindow), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Quit MacZestKit", action: #selector(quit), keyEquivalent: "").target = self
+            let bottom = button.isFlipped ? button.bounds.maxY : button.bounds.minY
+            button.highlight(true)
+            defer { button.highlight(false) }
+            menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: bottom), in: button)
+        } else {
+            openMainWindow()
+        }
+    }
+
+    @objc private func openMainWindow() {
+        restoreDockIcon()
+        openWindow?()
+
+        let bundleURL = Bundle.main.bundleURL
+        guard bundleURL.pathExtension == "app" else {
+            NSApp.activate()
+            return
+        }
+
+        // A status-item click can leave another app active. Ask macOS to foreground this instance.
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.allowsRunningApplicationSubstitution = false
+        configuration.addsToRecentItems = false
+        configuration.promptsUserIfNeeded = false
+        Task { @MainActor in
+            do {
+                _ = try await NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration)
+            } catch {
+                NSApp.activate()
+            }
+        }
+    }
+
+    @objc private func quit() { NSApp.terminate(nil) }
+}
 
 @main
 struct MacZestKitApp: App {
+    private static let mainWindowID = "main"
     private static let initialWindowFrameSize = CGSize(width: 1150, height: 736)
+    private static let menuBarIcon: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "MacZestKitMenuBar", withExtension: "png"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        image.size = NSSize(width: 18, height: 18)
+        image.isTemplate = true
+        return image
+    }()
 
+    @Environment(\.openWindow) private var openWindow
+    @NSApplicationDelegateAdaptor(MacZestKitAppDelegate.self) private var appDelegate
     @AppStorage("didShowFullDiskAccessStartupPrompt") private var didShowFullDiskAccess = false
+    @AppStorage(menuBarIconPreference) private var showsMenuBarIcon = true
     @LocalState private var showsFullDiskAccess = false
     @LocalState private var minimumContentSize = CGSize.zero
 
@@ -19,7 +130,7 @@ struct MacZestKitApp: App {
     #endif
 
     var body: some Scene {
-        Window("MacZestKit", id: "main") {
+        Window("MacZestKit", id: Self.mainWindowID) {
             content
                 .frame(minWidth: minimumContentSize.width, minHeight: minimumContentSize.height)
                 .background {
@@ -27,6 +138,9 @@ struct MacZestKitApp: App {
                 }
                 .preferredColorScheme(.dark)
                 .onAppear {
+                    if appDelegate.restoreDockIcon() {
+                        NSApp.activate()
+                    }
                     if !didShowFullDiskAccess { showsFullDiskAccess = true }
                 }
                 .alert("Full Disk Access", isPresented: $showsFullDiskAccess) {
@@ -47,6 +161,13 @@ struct MacZestKitApp: App {
         .commands {
             CommandGroup(after: .appSettings) {
                 Button("Full Disk Access…", action: openFullDiskAccess)
+                Toggle("Show Menu Bar Icon", isOn: $showsMenuBarIcon)
+            }
+        }
+
+        .onChange(of: showsMenuBarIcon, initial: true) { [openWindow] _, isVisible in
+            appDelegate.updateStatusItem(isVisible: isVisible, icon: Self.menuBarIcon) {
+                openWindow(id: Self.mainWindowID)
             }
         }
     }

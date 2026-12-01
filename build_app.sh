@@ -22,6 +22,8 @@ plist="$bundle/Contents/Info.plist"
 binary="$bundle/Contents/MacOS/$executable"
 icon_name="MacZestKit.icns"
 icon_source="resources/$icon_name"
+menu_bar_icon_name="MacZestKitMenuBar.png"
+menu_bar_icon_source="resources/$menu_bar_icon_name"
 bundle_resources="$bundle/Contents/Resources"
 swift_sources=(src/**/*.swift)
 
@@ -36,6 +38,7 @@ if [[ "$executable" == "MacZestKitDev" ]]; then
     if [[ -x "$binary" && -f "$plist" ]] &&
         [[ "$(plutil -extract MacZestKitDevHostDigest raw "$plist" 2>/dev/null)" == "$host_digest" ]] &&
         cmp -s "$icon_source" "$bundle_resources/$icon_name" &&
+        cmp -s "$menu_bar_icon_source" "$bundle_resources/$menu_bar_icon_name" &&
         lipo -verify_arch "$architecture" "$binary" &&
         codesign --verify --strict "$bundle"; then
         echo "Reusing $bundle"
@@ -65,7 +68,7 @@ xcrun --sdk macosx swiftc -module-cache-path "$PWD/build/module-cache" \
     -target "${architecture}-apple-macosx14.0" -sdk "$(xcrun --show-sdk-path)" \
     "${build_flags[@]}" "${swift_sources[@]}" -o "$binary"
 
-cp "$icon_source" "$bundle_resources/$icon_name"
+cp "$icon_source" "$menu_bar_icon_source" "$bundle_resources/"
 
 cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
