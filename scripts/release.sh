@@ -128,13 +128,116 @@ else
     echo "    (none)"
 fi
 
+release_date="$(date +%Y-%m-%d)"
+remote_url="$(git remote get-url origin 2>/dev/null || true)"
+log_range="${last_tag:+${last_tag}..HEAD}"
+log_range="${log_range:-HEAD}"
+
+changelog_entry="$(
+    RELEASE_NEXT_VERSION="$next_version" \
+    RELEASE_TAG="$tag" \
+    RELEASE_LAST_TAG="$last_tag" \
+    RELEASE_DATE="$release_date" \
+    RELEASE_REMOTE_URL="$remote_url" \
+    RELEASE_LOG_RANGE="$log_range" \
+    python3 - <<'PY'
+import os
+import re
+import subprocess
+
+next_version = os.environ["RELEASE_NEXT_VERSION"]
+tag = os.environ["RELEASE_TAG"]
+last_tag = os.environ["RELEASE_LAST_TAG"]
+release_date = os.environ["RELEASE_DATE"]
+remote_url = os.environ["RELEASE_REMOTE_URL"].strip()
+log_range = os.environ["RELEASE_LOG_RANGE"]
+
+repo_url = "https://github.com/huakwan/maczestkit"
+if remote_url:
+    ssh_match = re.match(r"^git@([^:]+):(.+?)(?:\.git)?$", remote_url)
+    https_match = re.match(r"^https?://([^/]+)/(.+?)(?:\.git)?$", remote_url)
+    if ssh_match:
+        repo_url = f"https://{ssh_match.group(1)}/{ssh_match.group(2)}"
+    elif https_match:
+        repo_url = f"https://{https_match.group(1)}/{https_match.group(2)}"
+
+raw_log = subprocess.check_output(
+    ["git", "log", log_range, "--format=%H%x1f%h%x1f%s"],
+    text=True,
+)
+
+sections = {
+    "feat": ("### Features", []),
+    "fix": ("### Bug Fixes", []),
+    "perf": ("### Performance Improvements", []),
+}
+commit_re = re.compile(r"^([a-zA-Z]+)(?:\(([^)]+)\))?!?:\s*(.+)$")
+
+for line in raw_log.splitlines():
+    if not line.strip():
+        continue
+    full_hash, short_hash, subject = line.split("\x1f", 2)
+    if "[skip ci]" in subject or re.match(r"^chore(?:\([^)]*\))?:\s*release\b", subject):
+        continue
+    match = commit_re.match(subject)
+    if not match:
+        continue
+    ctype, scope, desc = match.group(1).lower(), match.group(2), match.group(3).strip()
+    if ctype not in sections:
+        continue
+    prefix = f"**{scope}:** " if scope else ""
+    entry = f"* {prefix}{desc} ([{short_hash}]({repo_url}/commit/{full_hash}))"
+    sections[ctype][1].append(entry)
+
+if last_tag:
+    header = f"## [{next_version}]({repo_url}/compare/{last_tag}...{tag}) ({release_date})"
+else:
+    header = f"## {next_version} ({release_date})"
+
+parts = [header]
+for key in ("feat", "fix", "perf"):
+    title, items = sections[key]
+    if items:
+        parts.append("")
+        parts.append(title)
+        parts.append("")
+        parts.extend(sorted(items, key=str.casefold))
+
+print("\n".join(parts))
+PY
+)"
+
 if (( dry_run )); then
+    echo "  Changelog preview:"
+    print -r -- "$changelog_entry" | sed 's/^/    /'
     echo "Dry run complete; no files or git refs were modified."
     exit 0
 fi
 
+RELEASE_ENTRY="$changelog_entry" python3 - <<'PY'
+import os
+from pathlib import Path
+
+entry = os.environ["RELEASE_ENTRY"].strip()
+changelog_path = Path("CHANGELOG.md")
+if changelog_path.exists():
+    content = changelog_path.read_text(encoding="utf-8")
+else:
+    content = "# Changelog\n"
+
+marker = "# Changelog"
+if content.startswith(marker):
+    rest = content[len(marker):].lstrip("\r\n")
+    updated = f"{marker}\n\n{entry}\n\n{rest}" if rest else f"{marker}\n\n{entry}\n"
+else:
+    rest = content.lstrip("\r\n")
+    updated = f"# Changelog\n\n{entry}\n\n{rest}" if rest else f"# Changelog\n\n{entry}\n"
+
+changelog_path.write_text(updated, encoding="utf-8")
+PY
+
 printf '%s\n' "$next_version" > VERSION
-git add VERSION
+git add VERSION CHANGELOG.md
 git commit -m "chore: release ${tag}"
 git tag -a "$tag" -m "Release ${tag}"
 

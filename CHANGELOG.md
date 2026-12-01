@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.1](https://github.com/huakwan/maczestkit/compare/v1.0.0...v1.0.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* cask migrate depends_on and postflight_steps syntax ([1ad2144](https://github.com/huakwan/maczestkit/commit/1ad2144467ebf93dac854fea0275bb55a7b75580))
+* inventory use allocated disk size for sparse files ([9bd5f94](https://github.com/huakwan/maczestkit/commit/9bd5f94e076a334b92019271ec5ca826312e60a6))
+* self-update avoid unreachable code warnings in dev ([5713a42](https://github.com/huakwan/maczestkit/commit/5713a42e1585b680a8fce468f4d77107a121fde3))
+
 ## 1.0.0 (2026-12-01)
 
 
