@@ -15,13 +15,13 @@ A native macOS utility built with SwiftUI and AppKit for cleaning system junk an
 
 ```sh
 brew tap huakwan/maczestkit https://github.com/huakwan/maczestkit
-brew install --cask --no-quarantine huakwan/maczestkit/maczestkit
+brew install --cask huakwan/maczestkit/maczestkit
 ```
 
 To update later:
 
 ```sh
-brew upgrade --cask --no-quarantine maczestkit
+brew upgrade --cask maczestkit
 ```
 
 ### DMG Installer

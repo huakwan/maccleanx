@@ -125,17 +125,17 @@ jobs:
 
           ## Download & Install
 
-          ### Option 1: Homebrew Cask (Recommended — No Quarantine Prompt)
+          ### Option 1: Homebrew Cask (Recommended)
 
           \`\`\`sh
           brew tap huakwan/maczestkit https://github.com/${REPO}
-          brew install --cask --no-quarantine huakwan/maczestkit/maczestkit
+          brew install --cask huakwan/maczestkit/maczestkit
           \`\`\`
 
           To update later via Homebrew:
 
           \`\`\`sh
-          brew upgrade --cask --no-quarantine maczestkit
+          brew upgrade --cask maczestkit
           \`\`\`
 
           ### Option 2: DMG Installer

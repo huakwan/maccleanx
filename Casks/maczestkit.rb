@@ -12,15 +12,20 @@ cask "maczestkit" do
 
   app "MacZestKit.app"
 
+  postflight do
+    system_command "/usr/bin/xattr",
+                   args: ["-dr", "com.apple.quarantine", "#{appdir}/MacZestKit.app"],
+                   must_succeed: false
+  end
+
   zap trash: [
     "~/Library/Preferences/com.huakwan.maczestkit.plist",
     "~/Library/Saved Application State/com.huakwan.maczestkit.savedState",
   ]
 
   caveats <<~EOS
-    If you installed without --no-quarantine and macOS Gatekeeper blocks first launch, run:
+    If macOS Gatekeeper blocks the first launch, run:
       xattr -cr /Applications/MacZestKit.app
-    or install/upgrade with:
-      brew install --cask --no-quarantine huakwan/maczestkit/maczestkit
+    or open System Settings -> Privacy & Security -> Open Anyway.
   EOS
 end
