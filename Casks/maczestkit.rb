@@ -24,4 +24,3 @@ cask "maczestkit" do
       brew install --cask --no-quarantine huakwan/maczestkit/maczestkit
   EOS
 end
-เ
