@@ -207,12 +207,13 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           if ! git diff --quiet -- Casks/maczestkit.rb; then
+            cp Casks/maczestkit.rb "${RUNNER_TEMP}/maczestkit.rb"
+            git checkout -- Casks/maczestkit.rb
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git fetch origin main
             git checkout -B release-cask origin/main
-            cp Casks/maczestkit.rb Casks/maczestkit.rb.tmp
-            mv Casks/maczestkit.rb.tmp Casks/maczestkit.rb
+            cp "${RUNNER_TEMP}/maczestkit.rb" Casks/maczestkit.rb
             git add Casks/maczestkit.rb
             git commit -m "chore: update cask for ${TAG} [skip ci]"
             git push origin HEAD:main
