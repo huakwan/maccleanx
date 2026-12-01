@@ -20,6 +20,7 @@ make run
 | `make run`              | Builds and launches `build/MacCleanX.app`.                                                                                                    |
 | `make build`            | Builds `build/MacCleanX.app` for the current Mac architecture.                                                                                |
 | `make dev`              | Builds or reopens `build/MacCleanXDev.app` with Hot Reload enabled.                                                                           |
+| `make install`          | Builds `build/MacCleanX.app` and installs it to `/Applications/MacCleanX.app`.                                                                |
 | `make test`             | Runs fixture-based filesystem and uninstaller tests (`build/test_runner`).                                                                    |
 | `make clear-icon-cache` | Refreshes Launch Services registration for existing MacCleanX and MacCleanX Dev builds and restarts the current user's Dock if it is running. |
 

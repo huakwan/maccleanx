@@ -32,6 +32,7 @@ Follow the principles in `.agents/skills/ub-mode/SKILL.md` for every code change
 | `make build` | Builds optimized `build/MacCleanX.app` (`com.huakwan.maccleanx`). |
 | `make run` | Builds and launches `build/MacCleanX.app`. |
 | `make dev` | Builds or reuses `build/MacCleanXDev.app` (`com.huakwan.maccleanx.dev`) with Swift Hot Reload. |
+| `make install` | Builds `build/MacCleanX.app` and installs it to `/Applications/MacCleanX.app`. |
 | `make test` | Compiles `src/models/*.swift`, `src/services/*.swift`, and `tests/*.swift` into `build/test_runner` and runs the standalone `@main` test suite using temporary fixtures. |
 
 After making code changes, run `make test` and `make build` to verify both the test suite and app bundle compilation.
