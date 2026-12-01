@@ -4,7 +4,7 @@ Design system and UI specification for **MacCleanX**, derived directly from the 
 
 ## 1. Design Direction
 
-MacCleanX uses a native macOS 14+ dark-mode visual language (`preferredColorScheme(.dark)`) with a hidden title bar, translucent white/black surfaces, and **per-menu `SectionTheme` palettes** (emerald/teal for **System Junk**, purple for **Orphaned Files**, ocean blue for **Applications**, soft coral/rose-red for **App Slimmer**, deep pink/rose for **App Updates**, and amber for **Homebrew**) that transition smoothly when switching sections.
+MacCleanX uses a native macOS 14+ dark-mode visual language (`preferredColorScheme(.dark)`) with a hidden title bar, translucent white/black surfaces, and **per-menu `SectionTheme` palettes** (emerald/teal for **System Junk**, purple for **Orphaned Files**, ocean blue for **Applications**, soft coral/rose-red for **App Slimmer**, deep pink/rose for **App Updates**, cyan/sky-teal for **Dev Environments**, and amber for **Homebrew**) that transition smoothly when switching sections.
 
 - **Mood & Hierarchy**: High-contrast white primary typography and soft ice-blue secondary text (`AppPalette.secondary`) over deep blue gradients, keeping focus on the master-detail workspace and the signature circular primary action button.
 - **Native Integration**: Uses system SF Symbols, real app icons via `NSWorkspace.shared.icon(forFile:)`, standard macOS sheets/alerts, Finder reveal links, and native accessibility traits.
@@ -22,11 +22,12 @@ MacCleanX uses a native macOS 14+ dark-mode visual language (`preferredColorSche
 
 ### Split Workspace (`MainSplitView.swift`, `SystemJunkView.swift`, & `UninstallerView.swift`)
 
-- **Sidebar**: Fixed `220 pt` width, `14 pt` horizontal padding, `44 pt` top padding (to clear traffic-light window controls), `20 pt` bottom padding, with section navigation (`System Junk`, `Orphaned Files`, `Applications`, `App Slimmer`, `App Updates`, `Homebrew`) and `SidebarStorageFooter` (live disk space + Trash card).
+- **Sidebar**: Fixed `220 pt` width, `14 pt` horizontal padding, `44 pt` top padding (to clear traffic-light window controls), `20 pt` bottom padding, with section navigation (`System Junk`, `Orphaned Files`, `Applications`, `App Slimmer`, `App Updates`, `Dev Environments`, `Homebrew`) and `SidebarStorageFooter` (live disk space + Trash card).
 - **Main Pane**: Flexible width (`maxWidth: .infinity, maxHeight: .infinity`) with outer workspace padding (`horizontal: 26 pt`, `top: 33 pt`, `bottom: 22 pt`) and `VStack(spacing: 20)`.
 - **Master-Detail Split**: `HStack(alignment: .top, spacing: 16)`:
   - **Application List**: `minWidth: 230 pt`, flexible fill, `LazyVStack(spacing: 6)`
   - **Details Panel**: `minWidth: 310 pt`, flexible fill, `AppPalette.surface` fill, `RoundedRectangle(cornerRadius: 16)` with `1 pt` `AppPalette.border` stroke
+- **Single-List Workspaces** *(e.g. `OrphanedFilesView`, `AppSlimmerView`)*: When a workspace displays only a list (without a side-by-side detail panel), rows render directly inside `ScrollView` + `LazyVStack(spacing: 6)` with `.padding(.vertical, 2)`—do **not** wrap the list in an outer `AppPalette.surface` / bordered box container.
 
 ```text
 +-------------------+-------------------------------------------------------------+
@@ -77,6 +78,7 @@ Each sidebar section defines a `SectionTheme` (`backgroundStart`, `backgroundEnd
 - **Orphaned Files (`SectionTheme.orphanedFiles`)**: Deep indigo/purple tokens (`#16124A` → `#553CC8`, glow/accent `#9682FF`, sidebar `#0E0B30` → `#2F2073`).
 - **App Slimmer (`SectionTheme.appSlimmer`)**: Soft coral/rose-red tokens (`#34181A` → `#8A3E3E`, glow `#E07A76`, accent `#F4928A` / `#B2544E`, sidebar `#241012` → `#542628`, secondary `rgb(0.95, 0.85, 0.84)`).
 - **App Updates (`SectionTheme.appUpdates`)**: Deep pink/rose tokens (`#2E0A20` → `#98205C`, glow `#E05898`, accent `#FF86C2` / `#BA2870`, sidebar `#1E0614` → `#521234`, secondary `rgb(0.96, 0.80, 0.88)`), paired with a dark translucent capsule and bright mint-green (`rgb(0.56, 0.98, 0.74)`) `Up to date` badge for crisp contrast.
+- **Dev Environments (`SectionTheme.devEnvironments`)**: Cyan/sky-teal tokens (`#0A2234` → `#0E7490`, glow `#38BDF8`, accent `#56D4F5` / `#0E8AAA`, sidebar `#061624` → `#0A3E52`, secondary `rgb(0.74, 0.89, 0.95)`).
 - **Homebrew (`SectionTheme.homebrew`)**: Warm amber tokens (`#342008` → `#B06612`, glow `#F5B041`, accent `#FBBF54` / `#CC7616`, sidebar `#221405` → `#5E360A`).
 
 ### Gradients & Semantic Colors
@@ -172,8 +174,12 @@ MacCleanX relies on the system **SF Pro** font stack with tabular numerals for f
 - Uses `SectionTheme.systemJunk` across four states:
   - **Intro**: Centered `224 × 224` hero emblem (`sparkles`), `"System Junk"` title/subtitle, and circular `"Scan"` button (`UninstallButtonStyle(theme: .systemJunk)`).
   - **Busy**: `ApplicationProgressView` (`"Looking for junk…"` or `"Cleaning up…"`).
-  - **Results**: Header with total reclaimable size, lock reassurance caption, and `"Scan again"` (`⌘R`) pill; master-detail split with 8 category rows (`SelectionCheckbox`, category-tinted `32 × 32` badge, item count, monospaced size, `AppPalette.selected` highlight without border) on the left and item toggles (`SelectionCheckboxStyle`, Finder reveal, `"In use"` orange badge) on the right; circular `"Clean"` footer button.
+  - **Results**: Header with total reclaimable size, lock reassurance caption, and `"Scan again"` (`⌘R`) pill; master-detail split with 8 category rows (`SelectionCheckbox`, category-tinted `32 × 32` badge, item count, monospaced size, `AppPalette.selected` highlight without border) on the left and item toggles (`SelectionCheckboxStyle`, `FinderRevealButton`, `"In use"` orange badge) on the right; circular `"Clean"` footer button.
   - **Done**: Centered checkmark emblem showing freed space (and any skipped item count) with a circular `"Done"` button returning to results.
+
+### Shared Row Controls (`FinderRevealButton` in `MainSplitView.swift`)
+
+- **Finder Reveal Button**: `26 × 24 pt` `folder` icon button (`11 pt medium`) using `FinderRevealButtonStyle` (`.white.opacity(0.08)` resting, `0.14` hover, `0.22` pressed, `1 pt` `AppPalette.border` stroke, `cornerRadius: 6`) instead of macOS `.bordered` so its appearance stays consistent across focused and unfocused windows. Used on trailing item rows in System Junk, Orphaned Files, and Dev Environments.
 
 ### Dialogs, Alerts & Dev Status (`RemovalViews.swift`, `SystemJunkView.swift`, `MacCleanXApp.swift`)
 
@@ -209,9 +215,10 @@ MacCleanX relies on the system **SF Pro** font stack with tabular numerals for f
 | File | Responsibility |
 | :--- | :--- |
 | [MacCleanXApp.swift](src/app/MacCleanXApp.swift) | Window sizing (`1150 × 736`), dark color scheme, hidden title bar, Full Disk Access prompt, Dev status pill |
-| [MainSplitView.swift](src/views/main/MainSplitView.swift) | `AppPalette`, `SectionTheme` per-menu palettes, `220 pt` sidebar, animated gradient background |
+| [MainSplitView.swift](src/views/main/MainSplitView.swift) | `AppPalette`, `SectionTheme` per-menu palettes, `220 pt` sidebar, animated gradient background, `FinderRevealButton` |
 | [SidebarStorageFooter.swift](src/views/main/SidebarStorageFooter.swift) | Live startup disk usage bar and Trash card with two-step empty action |
 | [SystemJunkView.swift](src/views/junk/SystemJunkView.swift) | System Junk intro, results master-detail, item rows, done screen, and `JunkCleanConfirmationSheet` |
+| [DevEnvironmentsView.swift](src/views/devenvs/DevEnvironmentsView.swift) | Dev Environments scanner, Sort (`Name` / `Size`), Workspace Storage Cleaner, Pip inspector, and Trash sheets |
 | [UninstallerView.swift](src/views/uninstaller/UninstallerView.swift) | Header controls, search/sort, app list rows, `UninstallButtonStyle`, `HeaderPillStyle`, `ApplicationIcon` |
 | [ApplicationDetails.swift](src/views/uninstaller/ApplicationDetails.swift) | App metadata grid, Finder reveal, Chrome profile cards, sorted related-file toggles |
 | [SelectionCheckbox.swift](src/views/uninstaller/SelectionCheckbox.swift) | Tri-state checkbox (`unchecked`/`mixed`/`checked`) and accessible `ToggleStyle` |

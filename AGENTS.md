@@ -59,6 +59,7 @@ maccleanx/
 │   │   ├── ApplicationSelection.swift # Per-app / per-file selection coverage state
 │   │   ├── AppSlimmer.swift           # SlimArchitecture, SlimmableBinary, SlimmableApplication, AppSlimPlan, AppSlimReport
 │   │   ├── AppUpdate.swift            # AppUpdateSource, AppUpdateStatus, AppUpdateResult, AppUpdateSummary, AppVersionComparator
+│   │   ├── DevEnvironments.swift      # DevEnvironmentID, DevEnvironmentPathItem, Workspace & Pip models
 │   │   ├── Homebrew.swift             # HomebrewEnvironment, HomebrewCatalogPackage, HomebrewCommandResult
 │   │   ├── OrphanedFiles.swift        # OrphanedFile, OrphanedRemovalPlan, OrphanedRemovalReport
 │   │   ├── SystemStorage.swift        # DiskSpaceInfo, TrashStatus, EmptyTrashResult
@@ -69,23 +70,26 @@ maccleanx/
 │   │   ├── RelatedFileDiscovery.swift   # Library, cache, Hex.app, and Chrome profile discovery
 │   │   ├── ApplicationUninstaller.swift # Pre-flight validation, quitting, trashing, RemovalReport
 │   │   ├── AppUpdateService.swift       # App Store, Sparkle XML, and Homebrew Cask update checking
+│   │   ├── DevEnvironmentsService.swift # Curated dev path scan, Trash removal, VS Code/Cursor workspace & Pip cleaners
 │   │   ├── HomebrewService.swift        # Homebrew CLI runner, catalog fetch, cask install/upgrade
 │   │   ├── OrphanedFilesService.swift   # Pearcleaner-style orphan discovery and Trash removal
 │   │   ├── RunningApplications.swift    # Running app/helper detection, quit & Quick Look .appex termination
 │   │   ├── SystemStorageService.swift   # Disk space, Trash monitoring, and safe Trash emptying
 │   │   └── SystemJunkService.swift      # Allowlisted junk scan and safe permanent clean
 │   └── views/
-│       ├── main/                        # MainSplitView, SectionTheme, SidebarStorageFooter
+│       ├── main/                        # MainSplitView, SectionTheme, SidebarStorageFooter, FinderRevealButton
 │       ├── junk/                        # SystemJunkView and permanent-clean confirmation sheet
 │       ├── orphans/                     # OrphanedFilesView and confirmation sheet
 │       ├── slimmer/                     # AppSlimmerView and confirmation sheet
 │       ├── uninstaller/                 # App list, details, progress, checkboxes, confirmation/report views
 │       ├── updates/                     # AppUpdatesView and Homebrew adoption confirmation sheet
+│       ├── devenvs/                     # DevEnvironmentsView, Workspace Storage Cleaner, Pip inspector, Trash sheets
 │       └── homebrew/                    # HomebrewView and CLI session runner
 └── tests/
     ├── ApplicationUninstallerTests.swift # Standalone @main fixture-based test runner
     ├── AppSlimmerTests.swift             # Universal FAT32/FAT64 thinning, risk hiding, TOCTOU, and rollback tests
     ├── AppUpdateTests.swift              # Version comparator, Sparkle XML, Cask catalog, and eligibility tests
+    ├── DevEnvironmentsTests.swift        # Dev path expansion, Empty/Trash, TOCTOU, workspace & Pip tests
     ├── HomebrewTests.swift               # Validation, parser, catalog, and CLI routing tests
     ├── OrphanedFilesTests.swift          # Orphan discovery and removal tests
     └── SystemJunkTests.swift             # System Junk scan and safety tests
@@ -107,6 +111,7 @@ maccleanx/
    - Application uninstaller always moves items to Trash (`FileManager.default.trashItem`) after user confirmation (`SelectionRemovalConfirmation` / `ProfileRemovalConfirmation`), never permanently deleting app data.
    - System Junk permanently deletes only after explicit confirmation (`JunkCleanConfirmationSheet`), strictly gated by `SystemJunkService.allowedRoots` under `homeDirectory`, `protectedNames`/`protectedWords` (except inside `.Trash`), `skipOrphanTerms` and direct-child enforcement for `orphanedRoots`, and `FileIdentity` + `URL.hasUnredirectedPath` re-verification immediately before removal.
    - App Slimmer hides all risky/unwritable apps (Apple, App Store `_MASReceipt`, System/Kernel Extensions, Rosetta, integrity-sensitive denylist, and any non-writable/locked binary), parses `FAT_MAGIC` / `FAT_MAGIC_64` in pure Swift, streams target slices atomically preserving permissions and xattrs, and verifies `codesign --verify --deep --strict` afterward with full byte-for-byte rollback if verification fails.
+   - Dev Environments validates paths against curated environment patterns, `FileIdentity`, and `URL.hasUnredirectedPath` before trashing (Move or Empty Contents), skips non-local IDE workspace URIs (such as `vscode-remote://`), and validates Pip package names strictly before running `python -m pip uninstall -y`.
    - Re-verify `FileIdentity` (`device`, `inode`, `creationDate`) and `URL.hasUnredirectedPath` (reject symlinks/path redirections) immediately before trashing or deleting.
    - Protect MacCleanX itself (`com.huakwan.maccleanx`, `com.huakwan.maccleanx.dev`) and Apple system apps (except standalone `com.apple.IconComposer`).
    - Exclude browser web-app shims (`CrAppModeShortcutID` / `CrAppModeShortcutURL`) in `ApplicationInventory.appBundle(at:)` so PWAs like YouTube or Google Meet are omitted from Applications and App Updates.

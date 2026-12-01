@@ -61,6 +61,13 @@ The build refreshes the icon after signing and before any launch. Reopening an e
 - Groups results into **Updates Available**, **Up to Date**, and **Unable to Check** (with search and filter controls).
 - Supports direct 1-click updates (**Update via Brew** via `brew upgrade --cask` or **Adopt & Update** via `brew install --cask --force`) for eligible non-`.pkg` apps in `/Applications`, with confirmation and automatic app quit before updating, plus official App Store or download links for other sources.
 
+### Dev Environments
+
+- Scans 26 developer toolchains, SDKs, package managers, and IDE caches (including Xcode, Android Studio, Cargo, CocoaPods, Composer, Conda, Cursor, Deno, Go Modules, Gradle, Haskell Stack, IntelliJ IDEA, Maven, Nix, Npm/nvm/pnpm/bun, Pip, Poetry, Pub/Flutter, Pyenv, Ruby Gems, SwiftPM, Uv, VS Code, Yarn, and Zed) with wildcard path expansion and size breakdown.
+- Supports both **Move to Trash** and **Empty Contents** (keeping the parent directory intact) with TOCTOU `FileIdentity` and symlink checks before moving items to Trash.
+- Includes a **Workspace Storage Cleaner** for VS Code and Cursor that finds `workspaceStorage` folders whose local `file://` project folder no longer exists (ignoring `vscode-remote://` workspaces).
+- Includes a **Pip Packages** inspector to switch Python interpreters, list/measure installed packages, and run `pip uninstall -y` after confirmation.
+
 ### Related Files
 
 - Reviews related files grouped by type and ordered by path within each group.
@@ -117,10 +124,10 @@ make dev
 ├── resources/      # App icon (MacCleanX.icns)
 ├── src/
 │   ├── app/        # App entry point, AppState, and Dev Hot Reload
-│   ├── models/     # Application, App Slimmer, update, orphan, Homebrew, storage, and System Junk models
-│   ├── services/   # Inventory, App Slimmer, update checking, related-file, storage, System Junk, orphan, Homebrew, and uninstaller services
-│   └── views/      # SwiftUI split view (main/, junk/, orphans/, slimmer/, uninstaller/, updates/, homebrew/)
-└── tests/          # Temporary-fixture uninstaller, App Slimmer, System Junk, orphan, Homebrew, and App Update tests
+│   ├── models/     # Application, App Slimmer, update, dev environment, orphan, Homebrew, storage, and System Junk models
+│   ├── services/   # Inventory, App Slimmer, update checking, dev environment, related-file, storage, System Junk, orphan, Homebrew, and uninstaller services
+│   └── views/      # SwiftUI split view (main/, junk/, orphans/, slimmer/, uninstaller/, updates/, devenvs/, homebrew/)
+└── tests/          # Temporary-fixture uninstaller, App Slimmer, Dev Environments, System Junk, orphan, Homebrew, and App Update tests
 ```
 
 ## Credits
