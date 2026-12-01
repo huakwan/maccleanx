@@ -451,12 +451,20 @@ struct LaunchServicesService: Sendable {
 
     private func isPermissionDenied(_ error: Error) -> Bool {
         let nsError = error as NSError
-        let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
-        return [nsError, underlying].compactMap { $0 }.contains {
-            ($0.domain == NSCocoaErrorDomain &&
-                ($0.code == NSFileWriteNoPermissionError || $0.code == NSFileReadNoPermissionError)) ||
-                ($0.domain == NSPOSIXErrorDomain && ($0.code == Int(EPERM) || $0.code == Int(EACCES)))
+        var candidates: [NSError] = [nsError]
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
+            candidates.append(underlying)
         }
+        for candidate in candidates {
+            let isCocoa = candidate.domain == NSCocoaErrorDomain
+                && (candidate.code == NSFileWriteNoPermissionError || candidate.code == NSFileReadNoPermissionError)
+            let isPOSIX = candidate.domain == NSPOSIXErrorDomain
+                && (candidate.code == Int(EPERM) || candidate.code == Int(EACCES))
+            if isCocoa || isPOSIX {
+                return true
+            }
+        }
+        return false
     }
 
     private static func splitFirstToken(_ text: String) -> (token: String, remainder: String)? {
