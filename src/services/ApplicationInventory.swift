@@ -234,7 +234,13 @@ struct ApplicationInventory: Sendable {
     }
 
     func measureSize(_ root: URL) -> (bytes: Int64, status: RelatedFile.ReadStatus) {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
+        let keys: Set<URLResourceKey> = [
+            .isDirectoryKey,
+            .isSymbolicLinkKey,
+            .totalFileAllocatedSizeKey,
+            .fileAllocatedSizeKey,
+            .fileSizeKey
+        ]
         var status = RelatedFile.ReadStatus.complete
 
         func record(_ error: Error, at url: URL) {
@@ -259,7 +265,8 @@ struct ApplicationInventory: Sendable {
 
         do {
             let values = try root.resourceValues(forKeys: keys)
-            guard values.isDirectory == true else { return (Int64(values.fileSize ?? 0), .complete) }
+            if values.isSymbolicLink == true { return (0, .complete) }
+            guard values.isDirectory == true else { return (values.allocatedDiskBytes, .complete) }
             guard let entries = FileManager.default.enumerator(
                 at: root, includingPropertiesForKeys: Array(keys), errorHandler: { url, error in
                     record(error, at: url)
@@ -273,7 +280,7 @@ struct ApplicationInventory: Sendable {
                     let values = try entry.resourceValues(forKeys: keys)
                     // The enumerator does not follow symlinks.
                     if values.isSymbolicLink != true, values.isDirectory == false {
-                        size += Int64(values.fileSize ?? 0)
+                        size += values.allocatedDiskBytes
                     }
                 } catch {
                     record(error, at: entry)

@@ -12,6 +12,7 @@ struct ApplicationUninstallerTests {
             ("Excludes browser web-app shims such as YouTube and Google Meet", { try $0.testExcludesBrowserWebAppShims() }),
             ("Finds scripts, containers, and caches of declared app extensions", { try $0.testFindsIconComposerRelatedFiles() }),
             ("Counts versioned frameworks once even when symlinks are present", { try $0.testAppSizeCountsVersionedFramework() }),
+            ("Measures allocated disk size rather than logical size for sparse files", { try $0.testMeasuresAllocatedDiskSizeForSparseFiles() }),
             ("Finds app data, recent documents, and declared helper caches", { try await $0.testFindsExpandedRelatedFiles() }),
             ("Finds Hex.app support and configuration while keeping Elixir Hex data", { try await $0.testFindsHexData() }),
             ("Deduplicates case-insensitive related paths", { try await $0.testDeduplicatesCaseInsensitiveRelatedPaths() }),
@@ -218,7 +219,7 @@ struct ApplicationUninstallerTests {
 
         expectEqual(app.relatedFiles.count, 1)
         expectEqual(app.relatedFiles.first?.kind, .support)
-        expectEqual(app.relatedSize, 3)
+        expectEqual(app.relatedSize, settings.allocatedDiskSize())
 
         let plan = RemovalPlan(items: [.init(app: app, relatedFiles: app.relatedFiles, scope: .relatedFiles)])
         let report = await fixture.uninstaller.remove(plan)
@@ -245,10 +246,37 @@ struct ApplicationUninstallerTests {
         try FileManager.default.createSymbolicLink(
             at: framework.appendingPathComponent("External"), withDestinationURL: externalFile
         )
-        let info = try Data(contentsOf: appURL.appendingPathComponent("Contents/Info.plist"))
+        let infoURL = appURL.appendingPathComponent("Contents/Info.plist")
 
         let app = try fixture.scanApp()
-        expectEqual(app.size, Int64(info.count + payload.count))
+        expectEqual(app.size, infoURL.allocatedDiskSize() + binary.allocatedDiskSize())
+    }
+
+    func testMeasuresAllocatedDiskSizeForSparseFiles() throws {
+        _ = try fixture.createApp("Docker", id: "com.docker.docker")
+        let sparseFile = fixture.library.appendingPathComponent("Containers/com.docker.docker/Data/vms/0/data/Docker.raw")
+        try FileManager.default.createDirectory(at: sparseFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 0x41, count: 4096).write(to: sparseFile)
+        let handle = try FileHandle(forWritingTo: sparseFile)
+        try handle.truncate(atOffset: 64 * 1024 * 1024)
+        try handle.close()
+
+        let resourceValues = try sparseFile.resourceValues(forKeys: [.fileSizeKey, .totalFileAllocatedSizeKey])
+        expectEqual(resourceValues.fileSize, 64 * 1024 * 1024)
+        expect((resourceValues.totalFileAllocatedSize ?? Int.max) < 1_048_576)
+
+        let app = try fixture.scanApp()
+        guard let container = app.relatedFiles.first(where: { $0.kind == .container }) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        expectEqual(container.readStatus, .complete)
+        expect(container.size > 0)
+        expect(container.size < 1_048_576)
+        expectEqual(container.size, sparseFile.allocatedDiskSize())
+
+        let single = fixture.inventory.measureSize(sparseFile)
+        expectEqual(single.status, .complete)
+        expectEqual(single.bytes, sparseFile.allocatedDiskSize())
     }
 
     func testFindsChromeChannelData() async throws {
@@ -311,7 +339,7 @@ struct ApplicationUninstallerTests {
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: profile.path)
         let refreshed = try fixture.scanApp()
         expectEqual(refreshed.relatedFiles.first { $0.kind == .browserProfile }?.readStatus, .complete)
-        expectEqual(refreshed.relatedFiles.first { $0.kind == .browserProfile }?.size, 3)
+        expectEqual(refreshed.relatedFiles.first { $0.kind == .browserProfile }?.size, preferences.allocatedDiskSize())
         expect(!refreshed.hasIncompleteRelatedSizes)
     }
 
@@ -335,10 +363,12 @@ struct ApplicationUninstallerTests {
         let app = try fixture.scanApp()
         expectEqual(app.chromeProfiles.map(\.name), ["Default", "Work"])
         guard let profile = app.chromeProfiles.last else { throw CocoaError(.fileReadNoSuchFile) }
-        expectEqual(profile.size, 6)
+        let expectedProfileSize = target.allocatedDiskSize() + targetCache.allocatedDiskSize()
+        expect(expectedProfileSize > 0)
+        expectEqual(profile.size, expectedProfileSize)
         expectEqual(app.relatedSize, app.relatedFiles.reduce(0) { $0 + $1.size })
         let plan = RemovalPlan(items: [.init(app: app, relatedFiles: profile.files, scope: .profile(profile))])
-        expectEqual(plan.size, 6)
+        expectEqual(plan.size, expectedProfileSize)
         expectEqual(plan.appCount, 0)
 
         var running = fixture.uninstaller

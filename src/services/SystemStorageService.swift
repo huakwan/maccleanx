@@ -114,7 +114,7 @@ struct SystemStorageService: Sendable {
             }
             totalItems += items.count
             for item in items {
-                totalBytes += measureAllocatedSize(of: item)
+                totalBytes += item.allocatedDiskSize()
             }
         }
         return .available(bytes: totalBytes, itemCount: totalItems)
@@ -133,7 +133,7 @@ struct SystemStorageService: Sendable {
                 continue
             }
             for item in items {
-                let itemSize = measureAllocatedSize(of: item)
+                let itemSize = item.allocatedDiskSize()
                 let wasSymlink = isSymbolicLink(item)
                 do {
                     try FileManager.default.removeItem(at: item)
@@ -153,47 +153,6 @@ struct SystemStorageService: Sendable {
         }
 
         return EmptyTrashResult(freedBytes: freedBytes, failedCount: failedCount)
-    }
-
-    private func measureAllocatedSize(of root: URL) -> Int64 {
-        let keys: Set<URLResourceKey> = [
-            .isDirectoryKey,
-            .isSymbolicLinkKey,
-            .totalFileAllocatedSizeKey,
-            .fileAllocatedSizeKey,
-            .fileSizeKey
-        ]
-        guard let rootValues = try? root.resourceValues(forKeys: keys),
-              rootValues.isSymbolicLink != true else {
-            return 0
-        }
-        if rootValues.isDirectory != true {
-            return allocatedBytes(from: rootValues)
-        }
-
-        guard let enumerator = FileManager.default.enumerator(
-            at: root,
-            includingPropertiesForKeys: Array(keys),
-            options: [],
-            errorHandler: { _, _ in true }
-        ) else {
-            return 0
-        }
-
-        var total: Int64 = 0
-        for case let entry as URL in enumerator {
-            guard let values = try? entry.resourceValues(forKeys: keys),
-                  values.isSymbolicLink != true,
-                  values.isDirectory != true else {
-                continue
-            }
-            total += allocatedBytes(from: values)
-        }
-        return total
-    }
-
-    private func allocatedBytes(from values: URLResourceValues) -> Int64 {
-        Int64(max(0, values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? values.fileSize ?? 0))
     }
 
     private func isSymbolicLink(_ url: URL) -> Bool {

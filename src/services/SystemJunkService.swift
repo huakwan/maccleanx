@@ -192,6 +192,12 @@ struct SystemJunkService: Sendable {
     }
 }
 
+extension URLResourceValues {
+    var allocatedDiskBytes: Int64 {
+        Int64(max(0, totalFileAllocatedSize ?? fileAllocatedSize ?? fileSize ?? 0))
+    }
+}
+
 extension URL {
     var lstatExists: Bool {
         var st = stat()
@@ -215,7 +221,7 @@ extension URL {
             return 0
         }
         if rootValues.isDirectory != true {
-            return allocatedBytes(from: rootValues)
+            return rootValues.allocatedDiskBytes
         }
 
         guard let enumerator = FileManager.default.enumerator(
@@ -234,12 +240,8 @@ extension URL {
                   values.isDirectory != true else {
                 continue
             }
-            total += allocatedBytes(from: values)
+            total += values.allocatedDiskBytes
         }
         return total
-    }
-
-    private func allocatedBytes(from values: URLResourceValues) -> Int64 {
-        Int64(max(0, values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? values.fileSize ?? 0))
     }
 }
