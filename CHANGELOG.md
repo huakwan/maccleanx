@@ -1,21 +1,6 @@
 # Changelog
 
-## [1.1.2](https://github.com/huakwan/maczestkit/compare/v1.1.1...v1.1.2) (2026-12-01)
-
-
-### Bug Fixes
-
-* cask remove --no-quarantine flag and clear quarantine in postflight ([0496267](https://github.com/huakwan/maczestkit/commit/0496267c59a23ad1492812d521a94ddc0764b0cd))
-
-## [1.1.1](https://github.com/huakwan/maczestkit/compare/v1.1.0...v1.1.1) (2026-12-01)
-
-
-### Bug Fixes
-
-* cask remove stray character at end of file ([cd7c025](https://github.com/huakwan/maczestkit/commit/cd7c0255589a4f1f9d2f7dbd92e73f6ea74a8fbb))
-* services simplify permission check for swift compiler ([135ddae](https://github.com/huakwan/maczestkit/commit/135ddaedf604d4d5626399cc6ac8d5b17d15f97e))
-
-## [1.1.0](https://github.com/huakwan/maczestkit/compare/v1.0.0...v1.1.0) (2026-12-01)
+## 1.0.0 (2026-12-01)
 
 
 ### Features
@@ -36,5 +21,8 @@
 
 ### Bug Fixes
 
+* cask remove --no-quarantine flag and clear quarantine in postflight ([0496267](https://github.com/huakwan/maczestkit/commit/0496267c59a23ad1492812d521a94ddc0764b0cd))
+* cask remove stray character at end of file ([cd7c025](https://github.com/huakwan/maczestkit/commit/cd7c0255589a4f1f9d2f7dbd92e73f6ea74a8fbb))
+* services simplify permission check for swift compiler ([135ddae](https://github.com/huakwan/maczestkit/commit/135ddaedf604d4d5626399cc6ac8d5b17d15f97e))
 * uninstaller dedupe apfs paths and make quit async ([8acf0a2](https://github.com/huakwan/maczestkit/commit/8acf0a20c1d0247dc979311779cae10ec7c66623))
 * window track header drag across stacked displays ([44f35d8](https://github.com/huakwan/maczestkit/commit/44f35d83d72a93a0150ac3e4d4612d43481deb54))

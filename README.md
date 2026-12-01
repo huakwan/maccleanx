@@ -39,9 +39,9 @@ MacZestKit checks GitHub Releases on launch and adds an **Update Available** ban
 Releases are created locally with `make` and published by GitHub Actions (`.github/workflows/release.yml`) only when a version tag (`v*`) is pushed. Normal code pushes to `main` do not trigger the release workflow.
 
 1. Bump `VERSION`, commit it, and create an annotated `vX.Y.Z` tag:
-   - `make release` (bumps the patch version, e.g. `1.1.2` → `1.1.3`)
-   - `make release-minor` (bumps the minor version, e.g. `1.1.2` → `1.2.0`)
-   - `make release-major` (bumps the major version, e.g. `1.1.2` → `2.0.0`)
+   - `make release` (bumps the patch version, e.g. `1.0.0` → `1.0.1`)
+   - `make release-minor` (bumps the minor version, e.g. `1.0.0` → `1.1.0`)
+   - `make release-major` (bumps the major version, e.g. `1.0.0` → `2.0.0`)
    - `make release VERSION=X.Y.Z` (sets an explicit version)
    - Add `DRY_RUN=1` to preview the bump and recent commits without modifying git, or `PUSH=1` to push immediately.
 2. Push the commit and tag to trigger the workflow (`git push origin main --follow-tags`, or pass `PUSH=1`).
