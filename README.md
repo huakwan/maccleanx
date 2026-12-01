@@ -1,11 +1,46 @@
-# MacZestKit
+# Mac Zest Kit
 
-A native macOS utility built with SwiftUI and AppKit for cleaning system junk, uninstalling installed applications with their related files, and managing Chrome profiles.
+A native macOS utility built with SwiftUI and AppKit for cleaning system junk and uninstalling installed applications with their related files.
+
+![MacZestKit](resources/screenshot.webp)
 
 ## Requirements
 
 - macOS 14.0 or later
 - Apple Command Line Tools or Xcode
+
+## Installation
+
+### Homebrew Cask (Recommended)
+
+```sh
+brew tap huakwan/maczestkit https://github.com/huakwan/maczestkit
+brew install --cask --no-quarantine huakwan/maczestkit/maczestkit
+```
+
+To update later:
+
+```sh
+brew upgrade --cask --no-quarantine maczestkit
+```
+
+### DMG Installer
+
+1. Download `MacZestKit-<version>.dmg` from GitHub Releases.
+2. Open the `.dmg` and drag `MacZestKit.app` into `Applications`.
+3. Follow `How to Open.txt` inside the disk image if macOS Gatekeeper blocks the first launch (**System Settings → Privacy & Security → Open Anyway**, or `xattr -cr /Applications/MacZestKit.app`).
+
+### Updating Inside the App
+
+MacZestKit checks GitHub Releases on launch and adds an **Update Available** banner in the sidebar when a newer version is published (or choose **MacZestKit → Check for Updates…**). It downloads the signed `.zip` archive, verifies its SHA-256 checksum and bundle signature, replaces the app bundle, and relaunches automatically.
+
+### Publishing a Release
+
+Versioning and changelogs are automated with **Release Please** (`.github/workflows/release.yml`):
+
+1. Push [Conventional Commits](https://www.conventionalcommits.org/) (`fix:`, `feat:`, `feat!:`) to `main`.
+2. Release Please automatically opens or updates a Release PR that bumps `VERSION`, `.release-please-manifest.json`, and `CHANGELOG.md` (use a `Release-As: X.Y.Z` footer in a commit if you want to set a specific version).
+3. Merging the Release PR creates the `v*` tag and GitHub Release, runs `make test`, builds Universal `.dmg` and `.zip` archives with `.sha256` checksums, attaches them with English installation notes, and updates `Casks/maczestkit.rb`.
 
 ## Quick Start
 
@@ -15,13 +50,14 @@ make run
 
 ### Commands
 
-| Command                 | Description                                                                                                                                   |
-| :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make run`              | Builds and launches `build/MacZestKit.app`.                                                                                                    |
-| `make build`            | Builds `build/MacZestKit.app` for the current Mac architecture.                                                                                |
-| `make dev`              | Builds or reopens `build/MacZestKitDev.app` with Hot Reload enabled.                                                                           |
+| Command                 | Description                                                                                                                                     |
+| :---------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make run`              | Builds and launches `build/MacZestKit.app`.                                                                                                     |
+| `make build`            | Builds `build/MacZestKit.app` for the current Mac architecture.                                                                                 |
+| `make dev`              | Builds or reopens `build/MacZestKitDev.app` with Hot Reload enabled.                                                                            |
 | `make install`          | Builds `build/MacZestKit.app` and installs it to `/Applications/MacZestKit.app`.                                                                |
-| `make test`             | Runs fixture-based filesystem and uninstaller tests (`build/test_runner`).                                                                    |
+| `make dmg`              | Builds a Universal (`arm64` + `x86_64`) `MacZestKit.app` and packages `.dmg` + `.zip` archives with `.sha256` checksums.                        |
+| `make test`             | Runs fixture-based filesystem and uninstaller tests (`build/test_runner`).                                                                      |
 | `make clear-icon-cache` | Refreshes Launch Services registration for existing MacZestKit and MacZestKit Dev builds and restarts the current user's Dock if it is running. |
 
 The build refreshes the icon after signing and before any launch. Reopening an existing Dev build skips the refresh.
@@ -73,12 +109,6 @@ The build refreshes the icon after signing and before any launch. Reopening an e
 - Reviews related files grouped by type and ordered by path within each group.
 - Covers user Library data (Application Support, Caches, Logs, Preferences, Saved Application State), Application Scripts, Containers, recent-document lists, per-host settings (`Preferences/ByHost`), web storage (`WebKit`, `HTTPStorages`, `Cookies`), and macOS per-user caches matched to the app or its declared embedded components.
 - Items blocked by macOS permissions are labeled **Access required** and cannot be selected.
-
-### Chrome Profiles
-
-- Detects Chrome channel profiles and caches under the Google vendor directories (`~/Library/Application Support/Google/...` and `~/Library/Caches/Google/...`).
-- Lists each detected profile and its size under **Browser Profiles**.
-- Lets you move an individual profile's local data and cache to Trash after quitting Chrome while keeping the browser app, other profiles, and Chrome's profile list intact. Use Chrome's **Manage Chrome profiles** to remove the entry from Chrome's list.
 
 ### Selection & Safe Removal
 
@@ -132,7 +162,13 @@ make dev
 
 ## Credits
 
+Created by **[hu@KwaN](https://github.com/huakwan)**.
+
 MacZestKit was inspired by two projects.
 
 - The uninstaller layout, System Junk categories, and section themes were inspired by [MacSweep by Nihal Ahmed](https://github.com/nihal4/macsweep).
 - The approach to finding leftover files from uninstalled apps was inspired by [Pearcleaner by Alin Lupascu](https://github.com/alienator88/Pearcleaner).
+
+## License
+
+MacZestKit is released under the [MIT License](LICENSE).
