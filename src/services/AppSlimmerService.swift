@@ -407,7 +407,7 @@ struct AppSlimmerService: Sendable {
 
         for (index, binary) in app.binaries.enumerated() {
             let parentDir = binary.url.deletingLastPathComponent()
-            let tempURL = parentDir.appendingPathComponent(".\(binary.url.lastPathComponent).maccleanx-slim.\(UUID().uuidString)")
+            let tempURL = parentDir.appendingPathComponent(".\(binary.url.lastPathComponent).maczestkit-slim.\(UUID().uuidString)")
             let backupURL = backupDir.appendingPathComponent("\(index)-\(binary.url.lastPathComponent)")
 
             do {

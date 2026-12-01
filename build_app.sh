@@ -2,16 +2,16 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-executable="MacCleanX"
-display_name="MacCleanX"
-bundle_id="com.huakwan.maccleanx"
+executable="MacZestKit"
+display_name="MacZestKit"
+bundle_id="com.huakwan.maczestkit"
 build_flags=(-O)
 dev_plist=""
 if [[ "${1:-}" == "--dev" ]]; then
-    executable="MacCleanXDev"
-    display_name="MacCleanX Dev"
-    bundle_id="com.huakwan.maccleanx.dev"
-    build_flags=(-D DEBUG -D MACCLEANX_DEV -Onone -g)
+    executable="MacZestKitDev"
+    display_name="MacZestKit Dev"
+    bundle_id="com.huakwan.maczestkit.dev"
+    build_flags=(-D DEBUG -D MACZESTKIT_DEV -Onone -g)
     shift
 fi
 
@@ -20,21 +20,21 @@ version="$(tr -d '[:space:]' < VERSION)"
 architecture="$(uname -m)"
 plist="$bundle/Contents/Info.plist"
 binary="$bundle/Contents/MacOS/$executable"
-icon_name="MacCleanX.icns"
+icon_name="MacZestKit.icns"
 icon_source="resources/$icon_name"
 bundle_resources="$bundle/Contents/Resources"
 swift_sources=(src/**/*.swift)
 
-if [[ "$executable" == "MacCleanXDev" ]]; then
+if [[ "$executable" == "MacZestKitDev" ]]; then
     # Keep the ad-hoc signature intact when only reloadable code has changed.
-    host_sources=(src/app/MacCleanXApp.swift src/app/HotReloadController.swift
+    host_sources=(src/app/MacZestKitApp.swift src/app/HotReloadController.swift
         src/app/ReloadableContent.swift build_app.sh Makefile VERSION)
     source_digest() {
         shasum -a 256 "$@" | shasum -a 256 | cut -d ' ' -f 1
     }
     host_digest="$(source_digest "${host_sources[@]}")"
     if [[ -x "$binary" && -f "$plist" ]] &&
-        [[ "$(plutil -extract MacCleanXDevHostDigest raw "$plist" 2>/dev/null)" == "$host_digest" ]] &&
+        [[ "$(plutil -extract MacZestKitDevHostDigest raw "$plist" 2>/dev/null)" == "$host_digest" ]] &&
         cmp -s "$icon_source" "$bundle_resources/$icon_name" &&
         lipo -verify_arch "$architecture" "$binary" &&
         codesign --verify --strict "$bundle"; then
@@ -49,14 +49,14 @@ if [[ "$executable" == "MacCleanXDev" ]]; then
     reloadable_sources=()
     for source in "${swift_sources[@]}"; do
         case "$source" in
-            src/app/MacCleanXApp.swift|src/app/HotReloadController.swift) ;;
+            src/app/MacZestKitApp.swift|src/app/HotReloadController.swift) ;;
             *) reloadable_sources+=("$source") ;;
         esac
     done
     source_checksum="$(source_digest "${reloadable_sources[@]}")"
     dev_plist="
-    <key>MacCleanXDevHostDigest</key><string>$host_digest</string>
-    <key>MacCleanXDevSourceDigest</key><string>$source_checksum</string>"
+    <key>MacZestKitDevHostDigest</key><string>$host_digest</string>
+    <key>MacZestKitDevSourceDigest</key><string>$source_checksum</string>"
 fi
 
 mkdir -p "$bundle/Contents/MacOS" "$bundle_resources" build/module-cache
@@ -91,12 +91,12 @@ PLIST
 
 sign_identity="-"
 if [[ "${ADHOC:-0}" != "1" ]]; then
-    if [[ -n "${MACCLEANX_SIGN_IDENTITY:-}" ]]; then
-        sign_identity="$MACCLEANX_SIGN_IDENTITY"
+    if [[ -n "${MACZESTKIT_SIGN_IDENTITY:-}" ]]; then
+        sign_identity="$MACZESTKIT_SIGN_IDENTITY"
     else
         identities="$(security find-identity -v -p codesigning 2>/dev/null || true)"
-        if print -r -- "$identities" | grep -q '"MacCleanX Local Signing"'; then
-            sign_identity="MacCleanX Local Signing"
+        if print -r -- "$identities" | grep -q '"MacZestKit Local Signing"'; then
+            sign_identity="MacZestKit Local Signing"
         elif print -r -- "$identities" | grep -q '"Huakwan Dev Signing"'; then
             sign_identity="Huakwan Dev Signing"
         fi

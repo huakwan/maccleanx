@@ -456,7 +456,7 @@ private struct AppHomebrewUpdateConfirmationSheet: View {
 
                 if plan.isRunning {
                     Label(
-                        "\(plan.result.appName) is currently running. MacCleanX will quit it before updating.",
+                        "\(plan.result.appName) is currently running. MacZestKit will quit it before updating.",
                         systemImage: "exclamationmark.triangle.fill"
                     )
                     .font(.caption)

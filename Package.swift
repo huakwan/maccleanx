@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "MacCleanX",
+    name: "MacZestKit",
     platforms: [.macOS(.v14)],
-    products: [.executable(name: "MacCleanX", targets: ["MacCleanX"])],
+    products: [.executable(name: "MacZestKit", targets: ["MacZestKit"])],
     targets: [
-        .executableTarget(name: "MacCleanX", path: "src")
+        .executableTarget(name: "MacZestKit", path: "src")
     ]
 )

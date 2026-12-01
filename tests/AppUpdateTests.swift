@@ -161,7 +161,7 @@ struct AppUpdateTests {
 
     private static func testEndToEndUpdateChecking() async throws {
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MacCleanX-AppUpdateTests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("MacZestKit-AppUpdateTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -269,7 +269,7 @@ struct AppUpdateTests {
             "version": "2.0.0",
             "homepage": "https://example.com/mockadopt",
             "artifacts": [
-              { "app": ["MacCleanXMockAdopt.app"] },
+              { "app": ["MacZestKitMockAdopt.app"] },
               { "uninstall": [{ "quit": "com.example.mockadopt" }] }
             ]
           }
@@ -333,8 +333,8 @@ struct AppUpdateTests {
         // When the app resides directly in /Applications and Homebrew is available, direct update is eligible.
         let systemAdoptCheck = await service.checkUpdates(for: [
             makeApp(
-                url: URL(fileURLWithPath: "/Applications/MacCleanXMockAdopt.app", isDirectory: true),
-                name: "MacCleanXMockAdopt",
+                url: URL(fileURLWithPath: "/Applications/MacZestKitMockAdopt.app", isDirectory: true),
+                name: "MacZestKitMockAdopt",
                 bundleID: "com.example.mockadopt",
                 version: "1.0.0"
             )
@@ -354,8 +354,8 @@ struct AppUpdateTests {
         )
         let noBrewAdoptCheck = await noBrewService.checkUpdates(for: [
             makeApp(
-                url: URL(fileURLWithPath: "/Applications/MacCleanXMockAdopt.app", isDirectory: true),
-                name: "MacCleanXMockAdopt",
+                url: URL(fileURLWithPath: "/Applications/MacZestKitMockAdopt.app", isDirectory: true),
+                name: "MacZestKitMockAdopt",
                 bundleID: "com.example.mockadopt",
                 version: "1.0.0"
             )

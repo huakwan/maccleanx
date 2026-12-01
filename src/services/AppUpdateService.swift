@@ -546,7 +546,7 @@ struct AppUpdateService: Sendable {
     static func liveFetch(url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
-        request.setValue("MacCleanX", forHTTPHeaderField: "User-Agent")
+        request.setValue("MacZestKit", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw NSError(

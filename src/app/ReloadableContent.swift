@@ -1,4 +1,4 @@
-#if MACCLEANX_DEV
+#if MACZESTKIT_DEV
 import SwiftUI
 
 typealias ReloadableContent = (view: AnyView, canReload: @MainActor () -> Bool)
@@ -11,9 +11,9 @@ func makeReloadableContent() -> ReloadableContent {
     })
 }
 
-#if MACCLEANX_RELOAD_LIBRARY
-@_cdecl("maccleanx_create_reloadable_content")
-public func maccleanx_create_reloadable_content() -> UnsafeMutableRawPointer {
+#if MACZESTKIT_RELOAD_LIBRARY
+@_cdecl("maczestkit_create_reloadable_content")
+public func maczestkit_create_reloadable_content() -> UnsafeMutableRawPointer {
     let result = UnsafeMutablePointer<ReloadableContent>.allocate(capacity: 1)
     result.initialize(to: MainActor.assumeIsolated { makeReloadableContent() })
     return UnsafeMutableRawPointer(result)

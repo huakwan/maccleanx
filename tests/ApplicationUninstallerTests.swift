@@ -518,8 +518,8 @@ struct ApplicationUninstallerTests {
         let settings = try fixture.createItem("Preferences/com.example.app.plist")
         _ = try fixture.createItem("Caches/com.example.app.helper")
         _ = try fixture.createApp("Apple", id: "com.apple.example")
-        _ = try fixture.createApp("MacCleanX", id: ApplicationInventory.ownBundleID)
-        _ = try fixture.createApp("MacCleanX Dev", id: ApplicationInventory.ownBundleID + ".dev")
+        _ = try fixture.createApp("MacZestKit", id: ApplicationInventory.ownBundleID)
+        _ = try fixture.createApp("MacZestKit Dev", id: ApplicationInventory.ownBundleID + ".dev")
         try FileManager.default.createSymbolicLink(
             at: fixture.applications.appendingPathComponent("Alias.app"), withDestinationURL: appURL
         )

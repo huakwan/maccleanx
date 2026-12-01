@@ -17,7 +17,7 @@ for app in "$@"; do
 done
 
 if [ "$refreshed" -eq 0 ]; then
-    printf 'Build MacCleanX with make build or make dev first.\n' >&2
+    printf 'Build MacZestKit with make build or make dev first.\n' >&2
     exit 1
 fi
 

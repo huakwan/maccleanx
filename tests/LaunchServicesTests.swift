@@ -7,7 +7,7 @@ struct LaunchServicesTests {
     static func runAll() async throws {
         let tests: [(String, (Self) throws -> Void)] = [
             ("Launch Services parses launchctl list statuses including PIDs, errors, and spaced labels", { $0.testParsesLaunchctlListOutput() }),
-            ("Launch Services scans user/global/daemon plists, detects orphans, excludes Apple/MacCleanX, and links embedded plists", { try $0.testScansDirectoriesDetectsOrphansAndLinksEmbedded() }),
+            ("Launch Services scans user/global/daemon plists, detects orphans, excludes Apple/MacZestKit, and links embedded plists", { try $0.testScansDirectoriesDetectsOrphansAndLinksEmbedded() }),
             ("Launch Services discovers embedded app-bundle and runtime-only services without allowing Trash", { try $0.testDiscoversEmbeddedAndRuntimeOnlyServices() }),
             ("Launch Services controls user agent lifecycle safely and blocks non-user or redirected items", { try $0.testLifecycleControlAndSafetyGuards() }),
             ("Launch Services trashes verified plists with bootout, TOCTOU, symlink, and permission checks", { try $0.testRemoveToTrashWithBootoutTOCTOUAndPermissionHandling() }),
@@ -76,14 +76,14 @@ struct LaunchServicesTests {
             ]
         )
 
-        // Exclusions: Apple, application.*, and MacCleanX.
+        // Exclusions: Apple, application.*, and MacZestKit.
         try fixture.writePlist(
             at: fixture.userAgents.appendingPathComponent("com.apple.excluded.plist"),
             contents: ["Label": "com.apple.excluded", "Program": missingBinaryPath]
         )
         try fixture.writePlist(
-            at: fixture.userAgents.appendingPathComponent("com.huakwan.maccleanx.plist"),
-            contents: ["Label": "com.huakwan.maccleanx", "Program": missingBinaryPath]
+            at: fixture.userAgents.appendingPathComponent("com.huakwan.maczestkit.plist"),
+            contents: ["Label": "com.huakwan.maczestkit", "Program": missingBinaryPath]
         )
 
         // Matching embedded plist inside an app bundle.
@@ -422,7 +422,7 @@ private struct LaunchFixture {
         }
         defer { free(resolvedPath) }
         root = URL(fileURLWithFileSystemRepresentation: resolvedPath, isDirectory: true, relativeTo: nil)
-            .appendingPathComponent("MacCleanXLaunchTests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("MacZestKitLaunchTests-\(UUID().uuidString)", isDirectory: true)
         home = root.appendingPathComponent("Home", isDirectory: true)
         userAgents = home.appendingPathComponent("Library/LaunchAgents", isDirectory: true)
         globalAgents = root.appendingPathComponent("Global/LaunchAgents", isDirectory: true)

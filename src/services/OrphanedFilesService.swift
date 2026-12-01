@@ -58,7 +58,7 @@ struct OrphanedFilesService: Sendable {
         "contentlinkingd", "diagnosticextensionsd", "gamed", "heard", "homed",
         "itunescloudd", "lldb", "mds", "mediaanalysisd", "metrickitd", "mobiletimerd",
         "proactived", "ptpcamerad", "studentd", "talagent", "watchlistd", "apptranslocation",
-        "xcrun", "dsstore", "caches", "crashreporter", "trash", "maccleanx", "pearcleaner",
+        "xcrun", "dsstore", "caches", "crashreporter", "trash", "maczestkit", "pearcleaner",
         "amsdatamigratortool", "arfilecache", "assistant", "chromium", "cloudkit", "webkit",
         "databases", "diagnostic", "cache", "gamekit", "homebrew", "logi", "microsoft",
         "mozilla", "firefox", "brave", "safari", "sync", "google", "sentinel", "hexnode",

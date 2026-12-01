@@ -1,4 +1,4 @@
-#if MACCLEANX_DEV && !MACCLEANX_RELOAD_LIBRARY
+#if MACZESTKIT_DEV && !MACZESTKIT_RELOAD_LIBRARY
 import CryptoKit
 import Darwin
 import Foundation
@@ -41,10 +41,10 @@ final class HotReloadController: ObservableObject {
             return
         }
         if lastAttempt == nil {
-            if matchesBuiltDigest("MacCleanXDevSourceDigest", sources: observed) {
+            if matchesBuiltDigest("MacZestKitDevSourceDigest", sources: observed) {
                 lastAttempt = observed
                 status = "Watching Swift files"
-                NSLog("[MacCleanX Dev] Watching Swift files")
+                NSLog("[MacZestKit Dev] Watching Swift files")
             }
         }
 
@@ -90,7 +90,7 @@ final class HotReloadController: ObservableObject {
             try load(library)
             generation += 1
             status = "Reloaded #\(generation)"
-            NSLog("[MacCleanX Dev] Reloaded #%ld", generation)
+            NSLog("[MacZestKit Dev] Reloaded #%ld", generation)
         } catch is CancellationError {
             lastAttempt = nil
         } catch {
@@ -98,14 +98,14 @@ final class HotReloadController: ObservableObject {
             let headline = diagnostic.split(separator: "\n").first { $0.contains("error:") }
                 ?? diagnostic.split(separator: "\n").first
             status = "Reload failed · \(headline.map(String.init) ?? "See console")"
-            NSLog("[MacCleanX Dev] Reload failed: %@", diagnostic)
+            NSLog("[MacZestKit Dev] Reload failed: %@", diagnostic)
         }
     }
 
     private func sources() -> [SwiftSource] {
         let root = project.appendingPathComponent("src", isDirectory: true)
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
-        let excluded = ["src/app/MacCleanXApp.swift", "src/app/HotReloadController.swift"]
+        let excluded = ["src/app/MacZestKitApp.swift", "src/app/HotReloadController.swift"]
             .map { project.appendingPathComponent($0).path }
         guard let entries = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
@@ -119,12 +119,12 @@ final class HotReloadController: ObservableObject {
     }
 
     private func hostIsCurrent() -> Bool {
-        let host = ["src/app/MacCleanXApp.swift", "src/app/HotReloadController.swift",
+        let host = ["src/app/MacZestKitApp.swift", "src/app/HotReloadController.swift",
          "src/app/ReloadableContent.swift", "build_app.sh", "Makefile", "VERSION"].map {
             SwiftSource(project.appendingPathComponent($0))
         }
         if host == hostAtLaunch { return true }
-        guard matchesBuiltDigest("MacCleanXDevHostDigest", sources: host.compactMap({ $0 })) else { return false }
+        guard matchesBuiltDigest("MacZestKitDevHostDigest", sources: host.compactMap({ $0 })) else { return false }
         hostAtLaunch = host
         return true
     }
@@ -154,7 +154,7 @@ final class HotReloadController: ObservableObject {
         }
         // SwiftUI and the Swift runtime can retain type metadata from previous generations.
         // Keep the libraries mapped for the life of the dev process.
-        guard let symbol = dlsym(handle, "maccleanx_create_reloadable_content") else {
+        guard let symbol = dlsym(handle, "maczestkit_create_reloadable_content") else {
             throw ReloadError(message: "The reload library did not export its view factory.")
         }
         typealias Factory = @convention(c) () -> UnsafeMutableRawPointer
@@ -172,7 +172,7 @@ final class HotReloadController: ObservableObject {
         try FileManager.default.createDirectory(
             at: scratch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]
         )
-        let module = "MacCleanXReload_" + scratch.lastPathComponent.replacingOccurrences(of: "-", with: "")
+        let module = "MacZestKitReload_" + scratch.lastPathComponent.replacingOccurrences(of: "-", with: "")
         let library = scratch.appendingPathComponent("lib\(module).dylib")
         let cache = project.appendingPathComponent("build/module-cache", isDirectory: true)
 
@@ -181,7 +181,7 @@ final class HotReloadController: ObservableObject {
         compiler.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
         compiler.arguments = [
             "--sdk", "macosx", "swiftc", "-emit-library", "-Onone",
-            "-D", "DEBUG", "-D", "MACCLEANX_DEV", "-D", "MACCLEANX_RELOAD_LIBRARY",
+            "-D", "DEBUG", "-D", "MACZESTKIT_DEV", "-D", "MACZESTKIT_RELOAD_LIBRARY",
             "-module-name", module, "-module-cache-path", cache.path,
             "-target", "\(architecture)-apple-macosx14.0",
             "-o", library.path

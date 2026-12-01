@@ -1,6 +1,6 @@
 .PHONY: build run dev install test clear-icon-cache
 
-APP_NAME := MacCleanX
+APP_NAME := MacZestKit
 BUILD_APP := build/$(APP_NAME).app
 INSTALLED_APP := /Applications/$(APP_NAME).app
 LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -34,4 +34,4 @@ test:
 	./build/test_runner
 
 clear-icon-cache:
-	@sh ./scripts/refresh-app-icon.sh build/MacCleanX.app build/MacCleanXDev.app "$(INSTALLED_APP)"
+	@sh ./scripts/refresh-app-icon.sh build/MacZestKit.app build/MacZestKitDev.app "$(INSTALLED_APP)"

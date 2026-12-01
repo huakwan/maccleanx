@@ -354,7 +354,7 @@ struct HomebrewService: Sendable {
         request.timeoutInterval = 30
         if url.host == "api.github.com" {
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            request.setValue("MacCleanX", forHTTPHeaderField: "User-Agent")
+            request.setValue("MacZestKit", forHTTPHeaderField: "User-Agent")
         }
         let (data, response) = try await URLSession.shared.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {

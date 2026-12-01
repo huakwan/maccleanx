@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Guidance for coding agents working in the **MacCleanX** repository.
+Guidance for coding agents working in the **MacZestKit** repository.
 
 ## Overview
 
-MacCleanX is a native macOS 14+ application built with SwiftUI and AppKit and zero external dependencies. Builds are driven directly by `swiftc` via `build_app.sh` and `Makefile`, while `Package.swift` provides SwiftPM/editor support.
+MacZestKit is a native macOS 14+ application built with SwiftUI and AppKit and zero external dependencies. Builds are driven directly by `swiftc` via `build_app.sh` and `Makefile`, while `Package.swift` provides SwiftPM/editor support.
 
 ## Coding Principles (`ub-mode`)
 
@@ -29,10 +29,10 @@ Follow the principles in `.agents/skills/ub-mode/SKILL.md` for every code change
 
 | Command | Purpose |
 | :--- | :--- |
-| `make build` | Builds optimized `build/MacCleanX.app` (`com.huakwan.maccleanx`). |
-| `make run` | Builds and launches `build/MacCleanX.app`. |
-| `make dev` | Builds or reuses `build/MacCleanXDev.app` (`com.huakwan.maccleanx.dev`) with Swift Hot Reload. |
-| `make install` | Builds `build/MacCleanX.app` and installs it to `/Applications/MacCleanX.app`. |
+| `make build` | Builds optimized `build/MacZestKit.app` (`com.huakwan.maczestkit`). |
+| `make run` | Builds and launches `build/MacZestKit.app`. |
+| `make dev` | Builds or reuses `build/MacZestKitDev.app` (`com.huakwan.maczestkit.dev`) with Swift Hot Reload. |
+| `make install` | Builds `build/MacZestKit.app` and installs it to `/Applications/MacZestKit.app`. |
 | `make test` | Compiles `src/models/*.swift`, `src/services/*.swift`, and `tests/*.swift` into `build/test_runner` and runs the standalone `@main` test suite using temporary fixtures. |
 
 After making code changes, run `make test` and `make build` to verify both the test suite and app bundle compilation.
@@ -40,17 +40,17 @@ After making code changes, run `make test` and `make build` to verify both the t
 ## Architecture & Directory Layout
 
 ```text
-maccleanx/
+maczestkit/
 ├── .agents/skills/ub-mode/SKILL.md # Uncle Bob coding & refactoring principles
 ├── Makefile                  # build, run, dev, test targets
 ├── Package.swift             # SwiftPM manifest (macOS 14+, target path: src)
 ├── VERSION                   # App short version string
 ├── build_app.sh              # swiftc build, Info.plist generation, icon copy, ad-hoc codesign
 ├── resources/
-│   └── MacCleanX.icns        # App bundle icon
+│   └── MacZestKit.icns        # App bundle icon
 ├── src/
 │   ├── app/
-│   │   ├── MacCleanXApp.swift      # @main entry point, window setup, Full Disk Access prompt
+│   │   ├── MacZestKitApp.swift      # @main entry point, window setup, Full Disk Access prompt
 │   │   ├── AppState.swift          # @MainActor observable state, scan/removal/junk orchestration
 │   │   ├── HotReloadController.swift # Dev-only file watcher & dylib compiler/loader
 │   │   └── ReloadableContent.swift   # Dev-only root view factory (@_cdecl bridge)
@@ -106,10 +106,10 @@ maccleanx/
    - Never import or reference types from `src/app/` or `src/views/` inside `src/models/` or `src/services/`.
 
 2. **Hot Reload Host Boundary**
-   - `build_app.sh` and `HotReloadController.swift` must keep the exact same host file list for `MacCleanXDevHostDigest`:
-     `src/app/MacCleanXApp.swift`, `src/app/HotReloadController.swift`, `src/app/ReloadableContent.swift`, `build_app.sh`, `Makefile`, `VERSION`.
-   - Reloadable dylib builds (`-D MACCLEANX_RELOAD_LIBRARY`) must exclude `src/app/MacCleanXApp.swift` and `src/app/HotReloadController.swift` (which remain in the host binary).
-   - Changing any host file requires quitting `MacCleanXDev` and re-running `make dev`. Rebuilding the Dev host replaces its ad-hoc signature, which can require re-granting Full Disk Access.
+   - `build_app.sh` and `HotReloadController.swift` must keep the exact same host file list for `MacZestKitDevHostDigest`:
+     `src/app/MacZestKitApp.swift`, `src/app/HotReloadController.swift`, `src/app/ReloadableContent.swift`, `build_app.sh`, `Makefile`, `VERSION`.
+   - Reloadable dylib builds (`-D MACZESTKIT_RELOAD_LIBRARY`) must exclude `src/app/MacZestKitApp.swift` and `src/app/HotReloadController.swift` (which remain in the host binary).
+   - Changing any host file requires quitting `MacZestKitDev` and re-running `make dev`. Rebuilding the Dev host replaces its ad-hoc signature, which can require re-granting Full Disk Access.
 
 3. **Deletion Safety & TOCTOU Checks**
    - Application uninstaller always moves items to Trash (`FileManager.default.trashItem`) after user confirmation (`SelectionRemovalConfirmation` / `ProfileRemovalConfirmation`), never permanently deleting app data.
@@ -118,7 +118,7 @@ maccleanx/
    - Dev Environments validates paths against curated environment patterns, `FileIdentity`, and `URL.hasUnredirectedPath` before trashing (Move or Empty Contents), skips non-local IDE workspace URIs (such as `vscode-remote://`), and validates Pip package names strictly before running `python -m pip uninstall -y`.
    - Launch Services invokes `/bin/launchctl` directly (no shell interpolation, no `sudo`), limits `bootstrap`/`bootout`/`kickstart -k` lifecycle controls to direct `.plist` children of `~/Library/LaunchAgents`, and re-verifies `FileIdentity` + `URL.hasUnredirectedPath` before trashing user/global launchd plists (booting out user agents first).
    - Re-verify `FileIdentity` (`device`, `inode`, `creationDate`) and `URL.hasUnredirectedPath` (reject symlinks/path redirections) immediately before trashing or deleting.
-   - Protect MacCleanX itself (`com.huakwan.maccleanx`, `com.huakwan.maccleanx.dev`) and Apple system apps (except standalone `com.apple.IconComposer`).
+   - Protect MacZestKit itself (`com.huakwan.maczestkit`, `com.huakwan.maczestkit.dev`) and Apple system apps (except standalone `com.apple.IconComposer`).
    - Exclude browser web-app shims (`CrAppModeShortcutID` / `CrAppModeShortcutURL`) in `ApplicationInventory.appBundle(at:)` so PWAs like YouTube or Google Meet are omitted from Applications and App Updates.
    - Keep workspaces, user documents, shared app-group containers, and system-wide service files outside discovery.
    - Preserve special exclusions such as `anomaly.hex` (Hex.app uses `~/Library/Application Support/hex` and `~/.config/hex`; never include Elixir's `~/.hex`).

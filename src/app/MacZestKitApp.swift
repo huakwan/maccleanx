@@ -1,25 +1,25 @@
 import AppKit
 import SwiftUI
 
-#if !MACCLEANX_RELOAD_LIBRARY
+#if !MACZESTKIT_RELOAD_LIBRARY
 private typealias LocalState<Value> = SwiftUI.State<Value>
 
 @main
-struct MacCleanXApp: App {
+struct MacZestKitApp: App {
     private static let initialWindowFrameSize = CGSize(width: 1150, height: 736)
 
     @AppStorage("didShowFullDiskAccessStartupPrompt") private var didShowFullDiskAccess = false
     @LocalState private var showsFullDiskAccess = false
     @LocalState private var minimumContentSize = CGSize.zero
 
-    #if MACCLEANX_DEV
+    #if MACZESTKIT_DEV
     @StateObject private var hotReload = HotReloadController()
     #else
     @StateObject private var state = AppState()
     #endif
 
     var body: some Scene {
-        Window("MacCleanX", id: "main") {
+        Window("MacZestKit", id: "main") {
             content
                 .frame(minWidth: minimumContentSize.width, minHeight: minimumContentSize.height)
                 .background {
@@ -38,7 +38,7 @@ struct MacCleanXApp: App {
                         didShowFullDiskAccess = true
                     }
                 } message: {
-                    Text("MacCleanX uses Full Disk Access to find protected app data, including browser profiles. Allow this copy of MacCleanX in System Settings, then reopen it.")
+                    Text("MacZestKit uses Full Disk Access to find protected app data, including browser profiles. Allow this copy of MacZestKit in System Settings, then reopen it.")
                 }
         }
         .defaultSize(Self.initialWindowFrameSize)
@@ -59,7 +59,7 @@ struct MacCleanXApp: App {
 
     @ViewBuilder
     private var content: some View {
-        #if MACCLEANX_DEV
+        #if MACZESTKIT_DEV
         hotReload.content
             .id(hotReload.generation)
             .overlay(alignment: .bottomTrailing) {

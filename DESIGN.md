@@ -1,10 +1,10 @@
 # DESIGN.md
 
-Design system and UI specification for **MacCleanX**, derived directly from the current SwiftUI and AppKit implementation.
+Design system and UI specification for **MacZestKit**, derived directly from the current SwiftUI and AppKit implementation.
 
 ## 1. Design Direction
 
-MacCleanX uses a native macOS 14+ dark-mode visual language (`preferredColorScheme(.dark)`) with a hidden title bar, translucent white/black surfaces, and **per-menu `SectionTheme` palettes** (emerald/teal for **System Junk**, purple for **Orphaned Files**, ocean blue for **Applications**, soft coral/rose-red for **App Slimmer**, deep pink/rose for **App Updates**, cyan/sky-teal for **Dev Environments**, leaf green for **Launch Services**, and amber for **Homebrew**) that transition smoothly when switching sections.
+MacZestKit uses a native macOS 14+ dark-mode visual language (`preferredColorScheme(.dark)`) with a hidden title bar, translucent white/black surfaces, and **per-menu `SectionTheme` palettes** (emerald/teal for **System Junk**, purple for **Orphaned Files**, ocean blue for **Applications**, soft coral/rose-red for **App Slimmer**, deep pink/rose for **App Updates**, cyan/sky-teal for **Dev Environments**, leaf green for **Launch Services**, and amber for **Homebrew**) that transition smoothly when switching sections.
 
 - **Mood & Hierarchy**: High-contrast white primary typography and soft ice-blue secondary text (`AppPalette.secondary`) over deep blue gradients, keeping focus on the master-detail workspace and the signature circular primary action button.
 - **Native Integration**: Uses system SF Symbols, real app icons via `NSWorkspace.shared.icon(forFile:)`, standard macOS sheets/alerts, Finder reveal links, and native accessibility traits.
@@ -13,9 +13,9 @@ MacCleanX uses a native macOS 14+ dark-mode visual language (`preferredColorSche
 
 ## 2. Window & Layout Architecture
 
-### Window Configuration (`MacCleanXApp.swift`)
+### Window Configuration (`MacZestKitApp.swift`)
 
-- **Scene**: Single `Window("MacCleanX", id: "main")`
+- **Scene**: Single `Window("MacZestKit", id: "main")`
 - **Initial & Minimum Size**: `1150 × 736 pt` (`window.minSize` locked to `1150 × 736`, frame autosave disabled)
 - **Resizability**: `.windowResizability(.contentMinSize)`
 - **Chrome**: `.windowStyle(.hiddenTitleBar)` with content extending into the top safe area (`.ignoresSafeArea(.container, edges: .top)`)
@@ -31,7 +31,7 @@ MacCleanX uses a native macOS 14+ dark-mode visual language (`preferredColorSche
 
 ```text
 +-------------------+-------------------------------------------------------------+
-|  MacCleanX        |  [Icon]  42 apps                         [Search] Sort [↻]  |
+|  MacZestKit        |  [Icon]  42 apps                         [Search] Sort [↻]  |
 |                   |          18.4 GB including related files                    |
 |  [■] Applications +-------------------------------------------------------------+
 |                   |  +-----------------------+  +----------------------------+  |
@@ -94,14 +94,14 @@ Each sidebar section defines a `SectionTheme` (`backgroundStart`, `backgroundEnd
 
 ## 4. Typography & Data Formatting
 
-MacCleanX relies on the system **SF Pro** font stack with tabular numerals for file sizes.
+MacZestKit relies on the system **SF Pro** font stack with tabular numerals for file sizes.
 
 | Role | Font / Style | Usage |
 | :--- | :--- | :--- |
 | Progress Title | `.system(size: 26, weight: .semibold)` | Scanning and moving-to-Trash screens |
 | Header Count | `.system(size: 25, weight: .semibold)` | `"\(count) apps"` in workspace header |
 | Section / Detail Title | `.title2.weight(.semibold)` | App name in details panel; dialog titles |
-| Brand Title | `.system(size: 20, weight: .semibold)` | `"MacCleanX"` in sidebar |
+| Brand Title | `.system(size: 20, weight: .semibold)` | `"MacZestKit"` in sidebar |
 | Primary Circular CTA | `.system(size: 16, weight: .semibold)` | `"Uninstall"` / `"Trash Files"` |
 | Subsection Heading | `.headline` | `"Browser Profiles"`, `"Related files (N)"` |
 | Progress Subtitle | `.system(size: 14)` | Explanatory message beneath progress title |
@@ -118,7 +118,7 @@ MacCleanX relies on the system **SF Pro** font stack with tabular numerals for f
 
 ### Sidebar (`MainSplitView.swift` & `SidebarStorageFooter.swift`)
 
-- Vertical stack (`spacing: 23`) with `"MacCleanX"` header, `SidebarSection` buttons (`System Junk` and `Applications`, each with its own `26 × 26` `SectionTheme` gradient icon badge), `Spacer()`, and `SidebarStorageFooter` (live startup disk usage bar and Trash card with inline two-step `Empty` / `Sure?` confirmation).
+- Vertical stack (`spacing: 23`) with `"MacZestKit"` header, `SidebarSection` buttons (`System Junk` and `Applications`, each with its own `26 × 26` `SectionTheme` gradient icon badge), `Spacer()`, and `SidebarStorageFooter` (live startup disk usage bar and Trash card with inline two-step `Empty` / `Sure?` confirmation).
 - Active row uses `8 pt` padding, `AppPalette.selected` fill, and `RoundedRectangle(cornerRadius: 11)`.
 
 ### Workspace Header (`UninstallerView.swift`)
@@ -182,7 +182,7 @@ MacCleanX relies on the system **SF Pro** font stack with tabular numerals for f
 
 - **Finder Reveal Button**: `26 × 24 pt` `folder` icon button (`11 pt medium`) using `FinderRevealButtonStyle` (`.white.opacity(0.08)` resting, `0.14` hover, `0.22` pressed, `1 pt` `AppPalette.border` stroke, `cornerRadius: 6`) instead of macOS `.bordered` so its appearance stays consistent across focused and unfocused windows. Used on trailing item rows in System Junk, Orphaned Files, and Dev Environments.
 
-### Dialogs, Alerts & Dev Status (`RemovalViews.swift`, `SystemJunkView.swift`, `MacCleanXApp.swift`)
+### Dialogs, Alerts & Dev Status (`RemovalViews.swift`, `SystemJunkView.swift`, `MacZestKitApp.swift`)
 
 - **Removal Sheets (`RemovalDialog`)**: `485 pt` wide, `24 pt` padding, `48 × 48` `RoundedRectangle(cornerRadius: 13)` icon badge, scrollable detail well (`RemovalDialogDetails`, `maxHeight: 180`, `12 pt` padding, `AppPalette.surface`, `cornerRadius: 12`), and capsule action buttons (`RemovalDialogButtonStyle`, `minHeight: 32`, `18 pt` horizontal padding).
   - `SelectionRemovalConfirmation`: `"Move N app(s) to Trash?"` or `"Move N related file(s) to Trash?"` with `Cancel` and destructive `Uninstall <Size>` / `Move to Trash`.
@@ -190,7 +190,7 @@ MacCleanX relies on the system **SF Pro** font stack with tabular numerals for f
   - `JunkCleanConfirmationSheet`: `"Delete N item(s) permanently?"` in `SectionTheme.systemJunk` with Trash permanent-deletion warning when Trash items are included, `Cancel`, and `Clean <Size>`.
   - `RemovalResultView`: `"Moved to Trash"` (checkmark/trash on `.blue`) or `"Removal Results"` (exclamation mark on `.orange` with selectable failure lines) and `Done`.
 - **Full Disk Access Alert**: Native macOS `.alert` on first launch (and reachable anytime via **Full Disk Access…** in the app menu).
-- **Dev Hot Reload Overlay (`#if MACCLEANX_DEV`)**: Bottom-trailing `.caption` `Capsule` with `.regularMaterial` background, `10 × 5 pt` padding, `12 pt` outer margin, non-interactive (`.allowsHitTesting(false)`).
+- **Dev Hot Reload Overlay (`#if MACZESTKIT_DEV`)**: Bottom-trailing `.caption` `Capsule` with `.regularMaterial` background, `10 × 5 pt` padding, `12 pt` outer margin, non-interactive (`.allowsHitTesting(false)`).
 
 ---
 
@@ -215,7 +215,7 @@ MacCleanX relies on the system **SF Pro** font stack with tabular numerals for f
 
 | File | Responsibility |
 | :--- | :--- |
-| [MacCleanXApp.swift](src/app/MacCleanXApp.swift) | Window sizing (`1150 × 736`), dark color scheme, hidden title bar, Full Disk Access prompt, Dev status pill |
+| [MacZestKitApp.swift](src/app/MacZestKitApp.swift) | Window sizing (`1150 × 736`), dark color scheme, hidden title bar, Full Disk Access prompt, Dev status pill |
 | [MainSplitView.swift](src/views/main/MainSplitView.swift) | `AppPalette`, `SectionTheme` per-menu palettes, `220 pt` sidebar, animated gradient background, `FinderRevealButton` |
 | [SidebarStorageFooter.swift](src/views/main/SidebarStorageFooter.swift) | Live startup disk usage bar and Trash card with two-step empty action |
 | [SystemJunkView.swift](src/views/junk/SystemJunkView.swift) | System Junk intro, results master-detail, item rows, done screen, and `JunkCleanConfirmationSheet` |

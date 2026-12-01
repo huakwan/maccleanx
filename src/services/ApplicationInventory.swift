@@ -32,7 +32,7 @@ struct FileIdentity: Hashable, Sendable {
 }
 
 struct ApplicationInventory: Sendable {
-    static let ownBundleID = "com.huakwan.maccleanx"
+    static let ownBundleID = "com.huakwan.maczestkit"
     private static let protectedBundleIDs = [ownBundleID, ownBundleID + ".dev"]
     private static let standaloneAppleBundleIDs: Set<String> = ["com.apple.iconcomposer"]
     let applicationFolders: [URL]

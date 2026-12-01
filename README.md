@@ -1,4 +1,4 @@
-# MacCleanX
+# MacZestKit
 
 A native macOS utility built with SwiftUI and AppKit for cleaning system junk, uninstalling installed applications with their related files, and managing Chrome profiles.
 
@@ -17,12 +17,12 @@ make run
 
 | Command                 | Description                                                                                                                                   |
 | :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make run`              | Builds and launches `build/MacCleanX.app`.                                                                                                    |
-| `make build`            | Builds `build/MacCleanX.app` for the current Mac architecture.                                                                                |
-| `make dev`              | Builds or reopens `build/MacCleanXDev.app` with Hot Reload enabled.                                                                           |
-| `make install`          | Builds `build/MacCleanX.app` and installs it to `/Applications/MacCleanX.app`.                                                                |
+| `make run`              | Builds and launches `build/MacZestKit.app`.                                                                                                    |
+| `make build`            | Builds `build/MacZestKit.app` for the current Mac architecture.                                                                                |
+| `make dev`              | Builds or reopens `build/MacZestKitDev.app` with Hot Reload enabled.                                                                           |
+| `make install`          | Builds `build/MacZestKit.app` and installs it to `/Applications/MacZestKit.app`.                                                                |
 | `make test`             | Runs fixture-based filesystem and uninstaller tests (`build/test_runner`).                                                                    |
-| `make clear-icon-cache` | Refreshes Launch Services registration for existing MacCleanX and MacCleanX Dev builds and restarts the current user's Dock if it is running. |
+| `make clear-icon-cache` | Refreshes Launch Services registration for existing MacZestKit and MacZestKit Dev builds and restarts the current user's Dock if it is running. |
 
 The build refreshes the icon after signing and before any launch. Reopening an existing Dev build skips the refresh.
 
@@ -86,7 +86,7 @@ The build refreshes the icon after signing and before any launch. Reopening an e
 - Check individual related files in an app's details to clean them while keeping the app (indicated by a minus mark in the app list).
 - Check an app in the list to select the app bundle together with all selectable related files.
 - Clicking **Uninstall** / **Trash Files** opens a confirmation dialog listing the selected apps, related files, and total size before moving items to Trash.
-- MacCleanX asks running apps (and declared helpers) to quit before moving files. If an app remains open, its files are kept and the results explain what to do.
+- MacZestKit asks running apps (and declared helpers) to quit before moving files. If an app remains open, its files are kept and the results explain what to do.
 
 ## Safety & Exclusions
 
@@ -96,9 +96,9 @@ The build refreshes the icon after signing and before any launch. Reopening an e
 
 ## Full Disk Access
 
-On first launch, MacCleanX offers to open **System Settings → Full Disk Access** so it can scan protected app data. You can skip the prompt and open **Full Disk Access…** from the app menu at any time.
+On first launch, MacZestKit offers to open **System Settings → Full Disk Access** so it can scan protected app data. You can skip the prompt and open **Full Disk Access…** from the app menu at any time.
 
-After granting access, reopen the app. Note that the regular bundle (`MacCleanX.app`) and the Dev bundle (`MacCleanXDev.app`) have separate macOS permissions.
+After granting access, reopen the app. Note that the regular bundle (`MacZestKit.app`) and the Dev bundle (`MacZestKitDev.app`) have separate macOS permissions.
 
 ## Development (Hot Reload)
 
@@ -106,12 +106,12 @@ After granting access, reopen the app. Note that the regular bundle (`MacCleanX.
 make dev
 ```
 
-- Builds `build/MacCleanXDev.app` on the first run and reopens the same ad-hoc signed bundle on subsequent runs when host files are unchanged.
+- Builds `build/MacZestKitDev.app` on the first run and reopens the same ad-hoc signed bundle on subsequent runs when host files are unchanged.
 - Automatically compiles and reloads saved Swift changes both while Dev is open and on relaunch. The lower-right corner shows the reload status.
 - If a change fails to compile, the current view remains open and the status badge reports the first error; save a fix to retry.
 - Successful reloads refresh the app list and clear the current search and selection. Reloads wait until active scans, removals, confirmations, or report dialogs finish.
-- Keep `MacCleanXDev.app` inside `build/` so it can locate `src/`.
-- Quit Dev and run `make dev` again after editing the app entry point (`MacCleanXApp.swift`), the reload controller/bridge (`HotReloadController.swift`, `ReloadableContent.swift`), or build files (`build_app.sh`, `Makefile`, `VERSION`). Rebuilding the Dev host updates its ad-hoc signature and can require granting Full Disk Access again.
+- Keep `MacZestKitDev.app` inside `build/` so it can locate `src/`.
+- Quit Dev and run `make dev` again after editing the app entry point (`MacZestKitApp.swift`), the reload controller/bridge (`HotReloadController.swift`, `ReloadableContent.swift`), or build files (`build_app.sh`, `Makefile`, `VERSION`). Rebuilding the Dev host updates its ad-hoc signature and can require granting Full Disk Access again.
 - The regular bundle built by `make run` / `make build` runs without the file watcher.
 
 ## Project Structure
@@ -121,7 +121,7 @@ make dev
 ├── Package.swift
 ├── VERSION
 ├── build_app.sh
-├── resources/      # App icon (MacCleanX.icns)
+├── resources/      # App icon (MacZestKit.icns)
 ├── src/
 │   ├── app/        # App entry point, AppState, and Dev Hot Reload
 │   ├── models/     # Application, App Slimmer, update, dev environment, orphan, Homebrew, storage, and System Junk models
@@ -132,7 +132,7 @@ make dev
 
 ## Credits
 
-MacCleanX was inspired by two projects.
+MacZestKit was inspired by two projects.
 
 - The uninstaller layout, System Junk categories, and section themes were inspired by [MacSweep by Nihal Ahmed](https://github.com/nihal4/macsweep).
 - The approach to finding leftover files from uninstalled apps was inspired by [Pearcleaner by Alin Lupascu](https://github.com/alienator88/Pearcleaner).

@@ -317,7 +317,7 @@ private struct JunkFixture {
         }
         defer { free(resolvedPath) }
         root = URL(fileURLWithFileSystemRepresentation: resolvedPath, isDirectory: true, relativeTo: nil)
-            .appendingPathComponent("MacCleanXJunkTests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("MacZestKitJunkTests-\(UUID().uuidString)", isDirectory: true)
         home = root.appendingPathComponent("Home", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     }

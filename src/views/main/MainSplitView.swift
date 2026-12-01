@@ -223,7 +223,7 @@ struct MainSplitView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 23) {
-            Text("Mac Clean X")
+            Text("MacZestKit")
                 .font(.system(size: 20, weight: .semibold))
                 .padding(.horizontal, 8)
 

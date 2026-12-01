@@ -33,7 +33,7 @@ struct OrphanedFilesTests {
 
         expect(OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/com.apple.Safari")))
         expect(OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/Google")))
-        expect(OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/MacCleanX")))
+        expect(OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/MacZestKit")))
         expect(OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/com.1password.1password")))
         expect(!OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/com.oldvendor.removedapp")))
     }
@@ -55,7 +55,7 @@ struct OrphanedFilesTests {
             "Library/Application Support/com.oldvendor.app/nested.dat",
             "Library/Preferences/com.oldvendor.app/sub.plist",
             "Library/Application Support/Google",
-            "Library/Application Support/MacCleanX",
+            "Library/Application Support/MacZestKit",
             "Library/Containers/com.apple.Safari",
             "Library/Preferences/com.apple.mail.plist"
         ]
@@ -246,7 +246,7 @@ private struct OrphanFixture {
         }
         defer { free(resolvedPath) }
         root = URL(fileURLWithFileSystemRepresentation: resolvedPath, isDirectory: true, relativeTo: nil)
-            .appendingPathComponent("MacCleanXOrphanTests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("MacZestKitOrphanTests-\(UUID().uuidString)", isDirectory: true)
         home = root.appendingPathComponent("Home", isDirectory: true)
         apps = root.appendingPathComponent("Applications", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
