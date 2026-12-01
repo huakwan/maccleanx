@@ -5,18 +5,45 @@ cd "$(dirname "$0")"
 executable="MacZestKit"
 display_name="MacZestKit"
 bundle_id="com.huakwan.maczestkit"
+dev_mode=0
+universal=0
+run_after_build=0
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dev)
+            dev_mode=1
+            ;;
+        --universal)
+            universal=1
+            ;;
+        --run)
+            run_after_build=1
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 1
+            ;;
+    esac
+    shift
+done
+
+if (( dev_mode && universal )); then
+    echo "--dev and --universal cannot be used together." >&2
+    exit 1
+fi
+
 build_flags=(-O)
 dev_plist=""
-if [[ "${1:-}" == "--dev" ]]; then
+if (( dev_mode )); then
     executable="MacZestKitDev"
     display_name="MacZestKit Dev"
     bundle_id="com.huakwan.maczestkit.dev"
     build_flags=(-D DEBUG -D MACZESTKIT_DEV -Onone -g)
-    shift
 fi
 
 bundle="build/$executable.app"
 version="$(tr -d '[:space:]' < VERSION)"
+build_number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 architecture="$(uname -m)"
 plist="$bundle/Contents/Info.plist"
 binary="$bundle/Contents/MacOS/$executable"
@@ -42,7 +69,7 @@ if [[ "$executable" == "MacZestKitDev" ]]; then
         lipo -verify_arch "$architecture" "$binary" &&
         codesign --verify --strict "$bundle"; then
         echo "Reusing $bundle"
-        if [[ "${1:-}" == "--run" ]]; then
+        if (( run_after_build )); then
             open "$bundle"
         fi
         exit 0
@@ -64,9 +91,21 @@ fi
 
 mkdir -p "$bundle/Contents/MacOS" "$bundle_resources" build/module-cache
 
-xcrun --sdk macosx swiftc -module-cache-path "$PWD/build/module-cache" \
-    -target "${architecture}-apple-macosx14.0" -sdk "$(xcrun --show-sdk-path)" \
-    "${build_flags[@]}" "${swift_sources[@]}" -o "$binary"
+sdk_path="$(xcrun --show-sdk-path)"
+if (( universal )); then
+    xcrun --sdk macosx swiftc -module-cache-path "$PWD/build/module-cache" \
+        -target "arm64-apple-macosx14.0" -sdk "$sdk_path" \
+        "${build_flags[@]}" "${swift_sources[@]}" -o "build/${executable}-arm64"
+    xcrun --sdk macosx swiftc -module-cache-path "$PWD/build/module-cache" \
+        -target "x86_64-apple-macosx14.0" -sdk "$sdk_path" \
+        "${build_flags[@]}" "${swift_sources[@]}" -o "build/${executable}-x86_64"
+    lipo -create -output "$binary" "build/${executable}-arm64" "build/${executable}-x86_64"
+    rm -f "build/${executable}-arm64" "build/${executable}-x86_64"
+else
+    xcrun --sdk macosx swiftc -module-cache-path "$PWD/build/module-cache" \
+        -target "${architecture}-apple-macosx14.0" -sdk "$sdk_path" \
+        "${build_flags[@]}" "${swift_sources[@]}" -o "$binary"
+fi
 
 cp "$icon_source" "$menu_bar_icon_source" "$bundle_resources/"
 
@@ -84,8 +123,10 @@ cat > "$plist" <<PLIST
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleVersion</key><string>$build_number</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSHumanReadableCopyright</key><string>Created by hu@KwaN · © 2026</string>
     <key>NSHighResolutionCapable</key><true/>
 $dev_plist
 </dict>
@@ -106,7 +147,11 @@ if [[ "${ADHOC:-0}" != "1" ]]; then
     fi
 fi
 
-codesign --force --sign "$sign_identity" "$bundle"
+if [[ "$sign_identity" == Developer\ ID\ Application:* ]]; then
+    codesign --force --options runtime --timestamp --sign "$sign_identity" "$bundle"
+else
+    codesign --force --sign "$sign_identity" "$bundle"
+fi
 if [[ "$sign_identity" == "-" ]]; then
     echo "Built $bundle (ad-hoc signed; run scripts/setup-signing.sh once so Full Disk Access persists across rebuilds)"
 else
@@ -115,6 +160,6 @@ fi
 if ! sh ./scripts/refresh-app-icon.sh "$bundle"; then
     printf 'Could not refresh the icon cache for %s.\n' "$bundle" >&2
 fi
-if [[ "${1:-}" == "--run" ]]; then
+if (( run_after_build )); then
     open "$bundle"
 fi

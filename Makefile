@@ -1,4 +1,4 @@
-.PHONY: build run dev install test clear-icon-cache
+.PHONY: build run dev install dmg test clear-icon-cache
 
 APP_NAME := MacZestKit
 BUILD_APP := build/$(APP_NAME).app
@@ -27,6 +27,9 @@ install: build
 	@echo "Installed to $(INSTALLED_APP)"
 	@echo "Launching $(INSTALLED_APP)..."
 	@open "$(INSTALLED_APP)"
+
+dmg:
+	./scripts/build-dmg.sh
 
 test:
 	mkdir -p build/module-cache

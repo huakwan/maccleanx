@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "version-file": "VERSION",
+  "include-v-in-tag": true,
+  "include-component-in-tag": false,
+  "initial-version": "1.0.0",
+  "packages": {
+    ".": {
+      "package-name": "MacZestKit",
+      "changelog-path": "CHANGELOG.md"
+    }
+  }
+}
