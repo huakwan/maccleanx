@@ -1616,9 +1616,10 @@ final class AppState: ObservableObject {
         if !userInitiated {
             #if MACZESTKIT_DEV
             return
-            #endif
+            #else
             guard !hasCheckedSelfUpdateOnLaunch else { return }
             hasCheckedSelfUpdateOnLaunch = true
+            #endif
         } else {
             showsSelfUpdateSheet = true
         }
@@ -1646,9 +1647,7 @@ final class AppState: ObservableObject {
         guard !selfUpdateState.isActive else { return }
         #if MACZESTKIT_DEV
         selfUpdateState = .failed(message: SelfUpdateError.cannotUpdateDevBuild.localizedDescription, release: release)
-        return
-        #endif
-
+        #else
         selfUpdateState = .downloading(release, progress: nil)
         let service = selfUpdateService
         let onProgress: @Sendable (Double?) -> Void = { [weak self] progress in
@@ -1682,5 +1681,6 @@ final class AppState: ObservableObject {
         } catch {
             selfUpdateState = .failed(message: error.localizedDescription, release: release)
         }
+        #endif
     }
 }
