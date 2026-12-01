@@ -8,14 +8,14 @@ cask "maczestkit" do
   desc "Native macOS utility for cleaning system junk and uninstalling applications"
   homepage "https://github.com/huakwan/maczestkit"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "MacZestKit.app"
 
-  postflight do
-    system_command "/usr/bin/xattr",
-                   args: ["-dr", "com.apple.quarantine", "#{appdir}/MacZestKit.app"],
-                   must_succeed: false
+  postflight_steps do
+    run "/usr/bin/xattr",
+        args:         ["-dr", "com.apple.quarantine", "{{appdir}}/MacZestKit.app"],
+        must_succeed: false
   end
 
   zap trash: [
