@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.1](https://github.com/huakwan/maczestkit/compare/v1.1.0...v1.1.1) (2026-12-01)
+
+### Bug Fixes
+
+* self-update close sheet before terminating app ([f645995](https://github.com/huakwan/maczestkit/commit/f64599523f9e518063d6a5d7eaada64036553be4))
+
 ## [1.1.0](https://github.com/huakwan/maczestkit/compare/v1.0.1...v1.1.0) (2026-12-01)
 
 ### Features
