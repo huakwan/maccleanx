@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/huakwan/maczestkit/compare/v1.0.1...v1.1.0) (2026-12-01)
+
+### Features
+
+* large-files add scanner with orange theme ([9e1977e](https://github.com/huakwan/maczestkit/commit/9e1977e470b852d79f69dda769d7947fc6399142))
+* sidebar show dev label in dev builds ([d60ba30](https://github.com/huakwan/maczestkit/commit/d60ba30bc15dac02d62f7de78505dc4c10140da0))
+
 ## [1.0.1](https://github.com/huakwan/maczestkit/compare/v1.0.0...v1.0.1) (2026-12-01)
 
 
