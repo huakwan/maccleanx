@@ -134,6 +134,14 @@ struct MainSplitView: View {
 
     private var activeTheme: SectionTheme { state.selectedSection.theme }
 
+    private var sidebarTitle: String {
+        #if MACZESTKIT_DEV
+        "Mac Zest Kit [Dev]"
+        #else
+        "Mac Zest Kit"
+        #endif
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             sidebar
@@ -230,8 +238,10 @@ struct MainSplitView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 23) {
-            Text("Mac Zest Kit")
+            Text(sidebarTitle)
                 .font(.system(size: 20, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .padding(.horizontal, 8)
 
             VStack(spacing: 6) {
