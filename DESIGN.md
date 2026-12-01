@@ -4,7 +4,7 @@ Design system and UI specification for **MacCleanX**, derived directly from the 
 
 ## 1. Design Direction
 
-MacCleanX uses a native macOS 14+ dark-mode visual language (`preferredColorScheme(.dark)`) with a hidden title bar, translucent white/black surfaces, and **per-menu `SectionTheme` palettes** (emerald/teal for **System Junk**, purple for **Orphaned Files**, ocean blue for **Applications**, soft coral/rose-red for **App Slimmer**, deep pink/rose for **App Updates**, cyan/sky-teal for **Dev Environments**, and amber for **Homebrew**) that transition smoothly when switching sections.
+MacCleanX uses a native macOS 14+ dark-mode visual language (`preferredColorScheme(.dark)`) with a hidden title bar, translucent white/black surfaces, and **per-menu `SectionTheme` palettes** (emerald/teal for **System Junk**, purple for **Orphaned Files**, ocean blue for **Applications**, soft coral/rose-red for **App Slimmer**, deep pink/rose for **App Updates**, cyan/sky-teal for **Dev Environments**, leaf green for **Launch Services**, and amber for **Homebrew**) that transition smoothly when switching sections.
 
 - **Mood & Hierarchy**: High-contrast white primary typography and soft ice-blue secondary text (`AppPalette.secondary`) over deep blue gradients, keeping focus on the master-detail workspace and the signature circular primary action button.
 - **Native Integration**: Uses system SF Symbols, real app icons via `NSWorkspace.shared.icon(forFile:)`, standard macOS sheets/alerts, Finder reveal links, and native accessibility traits.
@@ -22,7 +22,7 @@ MacCleanX uses a native macOS 14+ dark-mode visual language (`preferredColorSche
 
 ### Split Workspace (`MainSplitView.swift`, `SystemJunkView.swift`, & `UninstallerView.swift`)
 
-- **Sidebar**: Fixed `220 pt` width, `14 pt` horizontal padding, `44 pt` top padding (to clear traffic-light window controls), `20 pt` bottom padding, with section navigation (`System Junk`, `Orphaned Files`, `Applications`, `App Slimmer`, `App Updates`, `Dev Environments`, `Homebrew`) and `SidebarStorageFooter` (live disk space + Trash card).
+- **Sidebar**: Fixed `220 pt` width, `14 pt` horizontal padding, `44 pt` top padding (to clear traffic-light window controls), `20 pt` bottom padding, with section navigation (`System Junk`, `Orphaned Files`, `Applications`, `App Slimmer`, `App Updates`, `Dev Environments`, `Launch Services`, `Homebrew`) and `SidebarStorageFooter` (live disk space + Trash card).
 - **Main Pane**: Flexible width (`maxWidth: .infinity, maxHeight: .infinity`) with outer workspace padding (`horizontal: 26 pt`, `top: 33 pt`, `bottom: 22 pt`) and `VStack(spacing: 20)`.
 - **Master-Detail Split**: `HStack(alignment: .top, spacing: 16)`:
   - **Application List**: `minWidth: 230 pt`, flexible fill, `LazyVStack(spacing: 6)`
@@ -79,6 +79,7 @@ Each sidebar section defines a `SectionTheme` (`backgroundStart`, `backgroundEnd
 - **App Slimmer (`SectionTheme.appSlimmer`)**: Soft coral/rose-red tokens (`#34181A` → `#8A3E3E`, glow `#E07A76`, accent `#F4928A` / `#B2544E`, sidebar `#241012` → `#542628`, secondary `rgb(0.95, 0.85, 0.84)`).
 - **App Updates (`SectionTheme.appUpdates`)**: Deep pink/rose tokens (`#2E0A20` → `#98205C`, glow `#E05898`, accent `#FF86C2` / `#BA2870`, sidebar `#1E0614` → `#521234`, secondary `rgb(0.96, 0.80, 0.88)`), paired with a dark translucent capsule and bright mint-green (`rgb(0.56, 0.98, 0.74)`) `Up to date` badge for crisp contrast.
 - **Dev Environments (`SectionTheme.devEnvironments`)**: Cyan/sky-teal tokens (`#0A2234` → `#0E7490`, glow `#38BDF8`, accent `#56D4F5` / `#0E8AAA`, sidebar `#061624` → `#0A3E52`, secondary `rgb(0.74, 0.89, 0.95)`).
+- **Launch Services (`SectionTheme.launchServices`)**: Leaf-green tokens (`#14301C` → `#2E7D32`, glow `#6EE76B`, accent `#86EF80` / `#3E9B42`, sidebar `#0D2012` → `#1D4B22`, secondary `rgb(0.77, 0.92, 0.79)`).
 - **Homebrew (`SectionTheme.homebrew`)**: Warm amber tokens (`#342008` → `#B06612`, glow `#F5B041`, accent `#FBBF54` / `#CC7616`, sidebar `#221405` → `#5E360A`).
 
 ### Gradients & Semantic Colors
