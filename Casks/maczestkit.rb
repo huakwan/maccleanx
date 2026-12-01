@@ -1,7 +1,7 @@
 cask "maczestkit" do
-  version "1.0.0"
+  version "1.1.1"
   # Run ./scripts/build-dmg.sh --update-cask before publishing a release to pin the DMG sha256.
-  sha256 :no_check
+  sha256 "ebca82921a12b70e9b663e234cb638a5ef216348b29455fa7fa71a1b0f68e5c9"
 
   url "https://github.com/huakwan/maczestkit/releases/download/v#{version}/MacZestKit-#{version}.dmg"
   name "MacZestKit"
