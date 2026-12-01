@@ -48,6 +48,7 @@ struct ApplicationUninstallerTests {
 
         try SystemJunkTests.runAll()
         try OrphanedFilesTests.runAll()
+        try WindowDragGeometryTests.runAll()
         try await HomebrewTests.runAll()
         try await AppUpdateTests.runAll()
         try await AppSlimmerTests.runAll()
