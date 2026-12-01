@@ -101,6 +101,17 @@ struct SectionTheme: Equatable {
         accentDeep: Color(red: 14.0 / 255, green: 138.0 / 255, blue: 170.0 / 255),
         secondary: Color(red: 0.74, green: 0.89, blue: 0.95)
     )
+
+    static let launchServices = SectionTheme(
+        backgroundStart: Color(red: 20.0 / 255, green: 48.0 / 255, blue: 28.0 / 255),
+        backgroundEnd: Color(red: 46.0 / 255, green: 125.0 / 255, blue: 50.0 / 255),
+        backgroundGlow: Color(red: 110.0 / 255, green: 231.0 / 255, blue: 107.0 / 255),
+        sidebarTop: Color(red: 13.0 / 255, green: 32.0 / 255, blue: 18.0 / 255),
+        sidebarBottom: Color(red: 29.0 / 255, green: 75.0 / 255, blue: 34.0 / 255),
+        accent: Color(red: 134.0 / 255, green: 239.0 / 255, blue: 128.0 / 255),
+        accentDeep: Color(red: 62.0 / 255, green: 155.0 / 255, blue: 66.0 / 255),
+        secondary: Color(red: 0.77, green: 0.92, blue: 0.79)
+    )
 }
 
 extension SidebarSection {
@@ -112,6 +123,7 @@ extension SidebarSection {
         case .appSlimmer: .appSlimmer
         case .appUpdates: .appUpdates
         case .devEnvironments: .devEnvironments
+        case .launchServices: .launchServices
         case .homebrew: .homebrew
         }
     }
@@ -155,6 +167,12 @@ struct MainSplitView: View {
                         .task {
                             guard !state.hasScannedDevEnvironments else { return }
                             await state.scanDevEnvironments()
+                        }
+                case .launchServices:
+                    LaunchServicesView(state: state)
+                        .task {
+                            guard !state.hasScannedLaunchServices else { return }
+                            await state.scanLaunchServices()
                         }
                 case .homebrew:
                     HomebrewView(state: state)
@@ -241,6 +259,13 @@ struct MainSplitView: View {
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(section.theme.accentDeep, in: Capsule())
+                            } else if section == .launchServices && state.orphanedLaunchServiceCount > 0 {
+                                Text("\(state.orphanedLaunchServiceCount)")
+                                    .font(.caption2.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.orange.opacity(0.85), in: Capsule())
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

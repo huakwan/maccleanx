@@ -9,6 +9,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case appSlimmer
     case appUpdates
     case devEnvironments
+    case launchServices
     case homebrew
 
     var id: Self { self }
@@ -21,6 +22,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .appSlimmer: "App Slimmer"
         case .appUpdates: "App Updates"
         case .devEnvironments: "Dev Environments"
+        case .launchServices: "Launch Services"
         case .homebrew: "Homebrew"
         }
     }
@@ -33,6 +35,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .appSlimmer: "scissors"
         case .appUpdates: "arrow.down.app"
         case .devEnvironments: "terminal"
+        case .launchServices: "gearshape.2"
         case .homebrew: "mug"
         }
     }
@@ -47,6 +50,7 @@ final class AppState: ObservableObject {
     private let slimmerService = AppSlimmerService.current
     private let appUpdateService = AppUpdateService.current
     private let devEnvService = DevEnvironmentsService.current
+    private let launchServicesService = LaunchServicesService.current
     private let homebrewService = HomebrewService.current
 
     @Published var selectedSection: SidebarSection = .systemJunk
@@ -108,6 +112,15 @@ final class AppState: ObservableObject {
     @Published var pipErrorMessage: String?
     @Published var pipUninstallConfirmation: PipUninstallPlan?
 
+    @Published private(set) var launchServices: [LaunchServiceItem] = []
+    @Published private(set) var launchServicesStage: LaunchServicesStage = .results
+    @Published private(set) var isScanningLaunchServices = false
+    private(set) var hasScannedLaunchServices = false
+    @Published private(set) var isRemovingLaunchServices = false
+    @Published private(set) var busyLaunchServiceIDs: Set<String> = []
+    @Published var launchServiceActionFeedback: LaunchServiceActionResult?
+    @Published var launchServiceRemovalConfirmation: LaunchServiceRemovalPlan?
+
     @Published var selectedHomebrewTab: HomebrewTab = .maintenance
     @Published private(set) var homebrewStatus: HomebrewStatusSnapshot?
     @Published private(set) var hasLoadedHomebrew = false
@@ -144,6 +157,7 @@ final class AppState: ObservableObject {
     private var pipScanTask: Task<Result<[PipPackageInfo], Error>, Never>?
     private var pipSizeTask: Task<Void, Never>?
     private var appUpdateCheckTask: Task<AppUpdateSummary, Never>?
+    private var launchServicesScanTask: Task<[LaunchServiceItem], Never>?
     private var homebrewLoadTask: Task<HomebrewStatusSnapshot, Never>?
     private var homebrewCleanupPreviewTask: Task<HomebrewCleanupPreview, Never>?
     private var homebrewCatalogTask: Task<[HomebrewCatalogPackage], Error>?
@@ -153,6 +167,9 @@ final class AppState: ObservableObject {
     var isOrphanBusy: Bool { isScanningOrphans || isRemovingOrphans }
     var isSlimmerBusy: Bool { isScanningSlimmer || isSlimmingApps }
     var isDevEnvBusy: Bool { isScanningDevEnvironments || isCleaningDevEnvironments || isUninstallingPipPackages }
+    var isLaunchServicesBusy: Bool {
+        isScanningLaunchServices || isRemovingLaunchServices || !busyLaunchServiceIDs.isEmpty
+    }
     var isHomebrewBusy: Bool {
         isLoadingHomebrew
             || isPreviewingHomebrewCleanup
@@ -175,6 +192,9 @@ final class AppState: ObservableObject {
         }
         if isCleaningDevEnvironments || isUninstallingPipPackages {
             return "Development environment cleanup is in progress. Please wait until it finishes before switching sections."
+        }
+        if isRemovingLaunchServices {
+            return "Moving launch services to Trash is in progress. Please wait until it finishes before switching sections."
         }
         if homebrewActiveOperation != nil || (homebrewCLISession?.isFinished == false) {
             return "A Homebrew command is currently running. Please wait until it finishes before switching sections."
@@ -226,6 +246,10 @@ final class AppState: ObservableObject {
             isScanningPipPackages = false
             pipSizeTask?.cancel()
             pipSizeTask = nil
+        case .launchServices:
+            launchServicesScanTask?.cancel()
+            launchServicesScanTask = nil
+            isScanningLaunchServices = false
         case .homebrew:
             homebrewLoadTask?.cancel()
             homebrewLoadTask = nil
@@ -298,6 +322,18 @@ final class AppState: ObservableObject {
 
     var selectedPipPackages: [PipPackageInfo] {
         pipPackages.filter(\.isSelected)
+    }
+
+    var orphanedLaunchServiceCount: Int {
+        launchServices.filter(\.isOrphaned).count
+    }
+
+    var selectedLaunchServices: [LaunchServiceItem] {
+        launchServices.filter(\.isSelected)
+    }
+
+    var launchServiceRemovalPlan: LaunchServiceRemovalPlan {
+        LaunchServiceRemovalPlan(items: selectedLaunchServices.filter(\.canRemoveToTrash))
     }
 
     var focusedJunkCategory: JunkCategory {
@@ -598,6 +634,123 @@ final class AppState: ObservableObject {
 
     func dismissOrphanedDone() {
         orphanedStage = .results
+    }
+
+    // MARK: - Launch Services
+
+    func scanLaunchServices() async {
+        guard !isScanningLaunchServices, !isRemovingLaunchServices else { return }
+        launchServiceRemovalConfirmation = nil
+        isScanningLaunchServices = true
+
+        let selectedIDs = Set(launchServices.filter(\.isSelected).map(\.id))
+        let service = self.launchServicesService
+        let task = Task.detached(priority: .userInitiated) {
+            service.scan()
+        }
+        launchServicesScanTask = task
+        let scanned = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !Task.isCancelled, !task.isCancelled, launchServicesScanTask != nil else {
+            return
+        }
+        launchServicesScanTask = nil
+        launchServices = scanned.map { item in
+            var copy = item
+            if copy.canRemoveToTrash && selectedIDs.contains(copy.id) {
+                copy.isSelected = true
+            }
+            return copy
+        }
+        launchServicesStage = .results
+        hasScannedLaunchServices = true
+        isScanningLaunchServices = false
+    }
+
+    func toggleLaunchServiceSelection(_ id: String) {
+        guard !isRemovingLaunchServices,
+              let index = launchServices.firstIndex(where: { $0.id == id }),
+              launchServices[index].canRemoveToTrash else {
+            return
+        }
+        launchServices[index].isSelected.toggle()
+    }
+
+    func selectAllOrphanedLaunchServices() {
+        guard !isRemovingLaunchServices else { return }
+        for index in launchServices.indices where launchServices[index].isOrphaned && launchServices[index].canRemoveToTrash {
+            launchServices[index].isSelected = true
+        }
+    }
+
+    func clearLaunchServiceSelection() {
+        guard !isRemovingLaunchServices else { return }
+        for index in launchServices.indices {
+            launchServices[index].isSelected = false
+        }
+    }
+
+    func performLaunchServiceAction(_ action: LaunchServiceAction, on item: LaunchServiceItem) async {
+        guard !isRemovingLaunchServices,
+              !busyLaunchServiceIDs.contains(item.id),
+              item.canControlLifecycle else {
+            return
+        }
+        busyLaunchServiceIDs.insert(item.id)
+
+        let service = self.launchServicesService
+        let result = await Task.detached(priority: .userInitiated) {
+            service.perform(action, on: item)
+        }.value
+
+        busyLaunchServiceIDs.remove(item.id)
+        launchServiceActionFeedback = result
+        await scanLaunchServices()
+    }
+
+    func clearLaunchServiceFeedback() {
+        launchServiceActionFeedback = nil
+    }
+
+    func requestRemoveSelectedLaunchServices() {
+        guard !isRemovingLaunchServices, !isScanningLaunchServices,
+              activeInProgressMessage == nil, !isEmptyingTrash else {
+            return
+        }
+        let plan = launchServiceRemovalPlan
+        guard !plan.items.isEmpty else { return }
+        launchServiceRemovalConfirmation = plan
+    }
+
+    func confirmRemoveLaunchServices(_ plan: LaunchServiceRemovalPlan) async {
+        guard launchServiceRemovalConfirmation?.id == plan.id,
+              !isRemovingLaunchServices, activeInProgressMessage == nil, !isEmptyingTrash else {
+            return
+        }
+        launchServiceRemovalConfirmation = nil
+        isRemovingLaunchServices = true
+        launchServiceActionFeedback = nil
+
+        let service = self.launchServicesService
+        let report = await Task.detached(priority: .userInitiated) {
+            service.remove(plan)
+        }.value
+
+        let rescanned = await Task.detached(priority: .userInitiated) {
+            service.scan()
+        }.value
+        launchServices = rescanned
+        hasScannedLaunchServices = true
+        await refreshStorage(forceTrashScan: true)
+        launchServicesStage = .done(report)
+        isRemovingLaunchServices = false
+    }
+
+    func dismissLaunchServicesDone() {
+        launchServicesStage = .results
     }
 
     // MARK: - App Slimmer
@@ -1362,7 +1515,7 @@ final class AppState: ObservableObject {
     }
 
     private func emptyTrash() async {
-        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps, !isCleaningDevEnvironments else { return }
+        guard !isEmptyingTrash, !isRemoving, !isCleaningJunk, !isRemovingOrphans, !isSlimmingApps, !isCleaningDevEnvironments, !isRemovingLaunchServices else { return }
         isEmptyingTrash = true
         emptyNoteResetTask?.cancel()
         emptyNoteResetTask = nil
