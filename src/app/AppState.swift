@@ -1870,10 +1870,26 @@ final class AppState: ObservableObject {
                 targetApp: Bundle.main.bundleURL,
                 currentPID: ProcessInfo.processInfo.processIdentifier
             )
-            NSApp.terminate(nil)
+            terminateForSelfUpdate()
         } catch {
             selfUpdateState = .failed(message: error.localizedDescription, release: release)
         }
         #endif
+    }
+
+    private func terminateForSelfUpdate() {
+        showsSelfUpdateSheet = false
+        for window in NSApp.windows {
+            if let sheet = window.attachedSheet {
+                window.endSheet(sheet)
+                sheet.orderOut(nil)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            NSApp.terminate(nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            Darwin.exit(0)
+        }
     }
 }

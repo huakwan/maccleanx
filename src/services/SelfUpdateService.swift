@@ -302,6 +302,7 @@ struct SelfUpdateService: Sendable {
         """
         #!/bin/sh
         set -eu
+        trap '' HUP
 
         STAGED_APP="$1"
         TARGET_APP="$2"

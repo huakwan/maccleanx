@@ -262,7 +262,9 @@ struct SelfUpdateTests {
         let backupApp = stagingRoot.appendingPathComponent("MacZestKit.backup.app", isDirectory: true)
 
         let scriptURL = stagingRoot.appendingPathComponent("install_update.sh")
-        try SelfUpdateService.makeInstallScript().write(to: scriptURL, atomically: true, encoding: .utf8)
+        let installScript = SelfUpdateService.makeInstallScript()
+        expect(installScript.contains("trap '' HUP"))
+        try installScript.write(to: scriptURL, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
 
         let missingStaged = stagingRoot.appendingPathComponent("Missing.app", isDirectory: true)
@@ -282,6 +284,42 @@ struct SelfUpdateTests {
         let updatedMarker = try String(contentsOf: targetApp.appendingPathComponent("Contents/marker.txt"), encoding: .utf8)
         expect(updatedMarker == "new-marker")
         expect(!FileManager.default.fileExists(atPath: stagingRoot.path))
+
+        // Test waiting for a live process PID before swapping
+        let liveStagingRoot = root.appendingPathComponent("live-staging", isDirectory: true)
+        try FileManager.default.createDirectory(at: liveStagingRoot, withIntermediateDirectories: true)
+        let liveStagedApp = try createAppBundle(
+            in: liveStagingRoot,
+            name: "MacZestKit",
+            bundleID: "com.huakwan.maczestkit",
+            version: "0.3.0"
+        )
+        try Data("live-marker".utf8).write(to: liveStagedApp.appendingPathComponent("Contents/marker.txt"))
+        let liveBackupApp = liveStagingRoot.appendingPathComponent("MacZestKit.backup.app", isDirectory: true)
+        let liveScriptURL = liveStagingRoot.appendingPathComponent("install_update.sh")
+        try installScript.write(to: liveScriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: liveScriptURL.path)
+
+        let sleeper = Process()
+        sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleeper.arguments = ["0.3"]
+        try sleeper.run()
+        let sleeperPID = sleeper.processIdentifier
+        let reaped = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            sleeper.waitUntilExit()
+            reaped.signal()
+        }
+
+        let liveStatus = try runInstallScript(
+            scriptURL: liveScriptURL,
+            arguments: [liveStagedApp.path, targetApp.path, String(sleeperPID), liveBackupApp.path, liveStagingRoot.path]
+        )
+        reaped.wait()
+        expect(liveStatus == 0)
+        let liveUpdatedMarker = try String(contentsOf: targetApp.appendingPathComponent("Contents/marker.txt"), encoding: .utf8)
+        expect(liveUpdatedMarker == "live-marker")
+        expect(!FileManager.default.fileExists(atPath: liveStagingRoot.path))
     }
 
     private static func runInstallScript(scriptURL: URL, arguments: [String]) throws -> Int32 {
