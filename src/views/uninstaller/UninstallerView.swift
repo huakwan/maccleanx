@@ -331,7 +331,7 @@ struct UninstallButtonStyle: ButtonStyle {
                 Circle().fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
             }
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .frame(width: 112, height: 112)
+            .frame(width: 104, height: 104)
             .overlay {
                 Circle().strokeBorder(.white.opacity(isEnabled ? 0.32 : 0.13), lineWidth: 2)
                     .allowsHitTesting(false)
