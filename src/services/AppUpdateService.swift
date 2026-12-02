@@ -213,11 +213,6 @@ struct AppUpdateService: Sendable {
 
         let matchedCask = Self.matchCask(for: app, in: caskEntries)
         let isInstalledViaBrew = matchedCask.map { installedCaskTokens.contains($0.token) } ?? false
-        let brewEligible = Self.canUpdateViaHomebrew(
-            appURL: app.url,
-            cask: matchedCask,
-            isHomebrewAvailable: isHomebrewAvailable
-        )
 
         if let manualRepo = customGitHubRepos[normalizedBundleID] {
             return await checkGitHubReleaseResult(
@@ -227,7 +222,7 @@ struct AppUpdateService: Sendable {
                 isManual: true,
                 matchedCask: matchedCask,
                 isInstalledViaBrew: isInstalledViaBrew,
-                brewEligible: brewEligible
+                isHomebrewAvailable: isHomebrewAvailable
             )
         }
 
@@ -277,6 +272,18 @@ struct AppUpdateService: Sendable {
             }
         }
 
+        if isInstalledViaBrew,
+           let cask = matchedCask,
+           !AppVersionComparator.isRollingVersion(cask.version) {
+            return Self.makeHomebrewCaskResult(
+                for: app,
+                currentVersion: currentVersion,
+                cask: cask,
+                isInstalledViaBrew: isInstalledViaBrew,
+                isHomebrewAvailable: isHomebrewAvailable
+            )
+        }
+
         if let feedURL = metadata.sparkleFeedURL,
            let data = try? await fetcher(feedURL),
            let release = Self.parseSparkleAppcast(data) {
@@ -293,7 +300,13 @@ struct AppUpdateService: Sendable {
                         releaseNotes: release.releaseNotes,
                         caskToken: matchedCask?.token,
                         installedViaHomebrew: isInstalledViaBrew,
-                        canUpdateViaHomebrew: brewEligible
+                        canUpdateViaHomebrew: Self.canUpdateViaHomebrew(
+                            appURL: app.url,
+                            cask: matchedCask,
+                            isHomebrewAvailable: isHomebrewAvailable,
+                            currentVersion: currentVersion,
+                            targetVersion: release.version
+                        )
                     )
                 )
             }
@@ -323,36 +336,12 @@ struct AppUpdateService: Sendable {
                     )
                 }
             } else {
-                let displayLatest = AppVersionComparator.normalize(cask.version)
-                let latestVersion = displayLatest.isEmpty ? cask.version : displayLatest
-                if AppVersionComparator.isNewer(cask.version, than: currentVersion) {
-                    return AppUpdateResult(
-                        appURL: app.url,
-                        appName: app.name,
-                        bundleID: app.bundleID,
-                        currentVersion: app.version,
-                        status: .updateAvailable(
-                            latestVersion: latestVersion,
-                            source: .homebrewCask,
-                            actionURL: cask.homepage ?? cask.downloadURL,
-                            releaseNotes: nil,
-                            caskToken: cask.token,
-                            installedViaHomebrew: isInstalledViaBrew,
-                            canUpdateViaHomebrew: brewEligible
-                        )
-                    )
-                }
-                return AppUpdateResult(
-                    appURL: app.url,
-                    appName: app.name,
-                    bundleID: app.bundleID,
-                    currentVersion: app.version,
-                    status: .upToDate(
-                        latestVersion: latestVersion,
-                        source: .homebrewCask,
-                        caskToken: cask.token,
-                        installedViaHomebrew: isInstalledViaBrew
-                    )
+                return Self.makeHomebrewCaskResult(
+                    for: app,
+                    currentVersion: currentVersion,
+                    cask: cask,
+                    isInstalledViaBrew: isInstalledViaBrew,
+                    isHomebrewAvailable: isHomebrewAvailable
                 )
             }
         }
@@ -365,7 +354,7 @@ struct AppUpdateService: Sendable {
                 isManual: false,
                 matchedCask: matchedCask,
                 isInstalledViaBrew: isInstalledViaBrew,
-                brewEligible: brewEligible
+                isHomebrewAvailable: isHomebrewAvailable
             )
         }
 
@@ -388,7 +377,7 @@ struct AppUpdateService: Sendable {
         isManual: Bool,
         matchedCask: CaskCatalogEntry?,
         isInstalledViaBrew: Bool,
-        brewEligible: Bool
+        isHomebrewAvailable: Bool
     ) async -> AppUpdateResult {
         guard let release = await fetchGitHubRelease(for: repo) else {
             return AppUpdateResult(
@@ -415,7 +404,13 @@ struct AppUpdateService: Sendable {
                     releaseNotes: release.releaseNotes,
                     caskToken: matchedCask?.token,
                     installedViaHomebrew: isInstalledViaBrew,
-                    canUpdateViaHomebrew: brewEligible
+                    canUpdateViaHomebrew: Self.canUpdateViaHomebrew(
+                        appURL: app.url,
+                        cask: matchedCask,
+                        isHomebrewAvailable: isHomebrewAvailable,
+                        currentVersion: currentVersion,
+                        targetVersion: release.version
+                    )
                 ),
                 githubRepo: repo,
                 isManualGitHubRepo: isManual
@@ -618,15 +613,69 @@ struct AppUpdateService: Sendable {
         return entries
     }
 
+    private static func makeHomebrewCaskResult(
+        for app: InstalledApplication,
+        currentVersion: String,
+        cask: CaskCatalogEntry,
+        isInstalledViaBrew: Bool,
+        isHomebrewAvailable: Bool
+    ) -> AppUpdateResult {
+        let displayLatest = AppVersionComparator.normalize(cask.version)
+        let latestVersion = displayLatest.isEmpty ? cask.version : displayLatest
+        if AppVersionComparator.isNewer(cask.version, than: currentVersion) {
+            return AppUpdateResult(
+                appURL: app.url,
+                appName: app.name,
+                bundleID: app.bundleID,
+                currentVersion: app.version,
+                status: .updateAvailable(
+                    latestVersion: latestVersion,
+                    source: .homebrewCask,
+                    actionURL: cask.homepage ?? cask.downloadURL,
+                    releaseNotes: nil,
+                    caskToken: cask.token,
+                    installedViaHomebrew: isInstalledViaBrew,
+                    canUpdateViaHomebrew: canUpdateViaHomebrew(
+                        appURL: app.url,
+                        cask: cask,
+                        isHomebrewAvailable: isHomebrewAvailable,
+                        currentVersion: currentVersion,
+                        targetVersion: latestVersion
+                    )
+                )
+            )
+        }
+        return AppUpdateResult(
+            appURL: app.url,
+            appName: app.name,
+            bundleID: app.bundleID,
+            currentVersion: app.version,
+            status: .upToDate(
+                latestVersion: latestVersion,
+                source: .homebrewCask,
+                caskToken: cask.token,
+                installedViaHomebrew: isInstalledViaBrew
+            )
+        )
+    }
+
     static func canUpdateViaHomebrew(
         appURL: URL,
         cask: CaskCatalogEntry?,
-        isHomebrewAvailable: Bool
+        isHomebrewAvailable: Bool,
+        currentVersion: String,
+        targetVersion: String
     ) -> Bool {
-        guard isHomebrewAvailable, let cask, !cask.hasPkgArtifact else {
+        guard isHomebrewAvailable,
+              let cask,
+              !cask.hasPkgArtifact,
+              appURL.deletingLastPathComponent().standardizedFileURL.path == "/Applications",
+              !AppVersionComparator.isRollingVersion(cask.version),
+              AppVersionComparator.isNewer(cask.version, than: currentVersion),
+              !AppVersionComparator.isNewer(targetVersion, than: cask.version) else {
             return false
         }
-        return appURL.deletingLastPathComponent().standardizedFileURL.path == "/Applications"
+        return true
     }
 
     static func matchCask(for app: InstalledApplication, in entries: [CaskCatalogEntry]) -> CaskCatalogEntry? {
@@ -953,6 +1002,7 @@ private final class SparkleAppcastXMLParser: NSObject, XMLParserDelegate {
     private var linkURL: URL?
     private var descriptionText = ""
     private var itemOS: String?
+    private var channel: String?
 
     init(data: Data) {
         self.data = data
@@ -985,6 +1035,7 @@ private final class SparkleAppcastXMLParser: NSObject, XMLParserDelegate {
             linkURL = nil
             descriptionText = ""
             itemOS = nil
+            channel = nil
             return
         }
 
@@ -1036,8 +1087,10 @@ private final class SparkleAppcastXMLParser: NSObject, XMLParserDelegate {
             if !trimmed.isEmpty, let url = URL(string: trimmed) { linkURL = url }
         case "description":
             if !trimmed.isEmpty { descriptionText = trimmed }
+        case "channel":
+            if !trimmed.isEmpty { channel = trimmed }
         case "item":
-            if itemOS == nil || itemOS == "macos" {
+            if (itemOS == nil || itemOS == "macos") && channel == nil {
                 let version = !shortVersionString.isEmpty ? shortVersionString : buildVersion
                 if !version.isEmpty {
                     releases.append(

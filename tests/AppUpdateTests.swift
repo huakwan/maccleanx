@@ -12,7 +12,8 @@ struct AppUpdateTests {
             ("AppUpdateService extracts GitHub tags, versions, and parses releases Atom feed", { testGitHubTagVersionAndAtomParsing() }),
             ("AppUpdateService detects GitHub repo from app-update.yml and kMDItemWhereFroms", { try testGitHubBundleMetadataDetection() }),
             ("AppUpdateService persists custom GitHub repo mappings per bundle ID", { testCustomGitHubRepoPersistence() }),
-            ("AppUpdateService checks manual and auto-detected GitHub releases end to end", { try await testGitHubEndToEndUpdateChecking() })
+            ("AppUpdateService checks manual and auto-detected GitHub releases end to end", { try await testGitHubEndToEndUpdateChecking() }),
+            ("AppUpdateService prioritizes Homebrew Cask over Sparkle for Homebrew-installed apps", { try await testHomebrewInstalledPrioritizesCaskOverSparkle() })
         ]
 
         for (name, test) in tests {
@@ -50,6 +51,16 @@ struct AppUpdateTests {
               <sparkle:shortVersionString>5.3.3</sparkle:shortVersionString>
               <description><![CDATA[Bug fixes and improvements]]></description>
               <enclosure url="https://example.com/App-5.3.3.dmg" sparkle:version="533" />
+            </item>
+            <item>
+              <title>Version 5.3.4</title>
+              <sparkle:channel>internal</sparkle:channel>
+              <enclosure url="https://example.com/App-5.3.4.zip" sparkle:shortVersionString="5.3.4" sparkle:version="534" />
+            </item>
+            <item>
+              <title>Version 5.3.5</title>
+              <sparkle:channel>pre</sparkle:channel>
+              <enclosure url="https://example.com/App-5.3.5.dmg" sparkle:shortVersionString="5.3.5" sparkle:version="535" />
             </item>
             <item>
               <title>Windows 9.0.0</title>
@@ -139,6 +150,22 @@ struct AppUpdateTests {
             ]
           },
           {
+            "token": "betterdisplay-suffixed",
+            "version": "5.3.4,1234",
+            "homepage": "https://betterdisplay.pro/",
+            "artifacts": [
+              { "app": ["BetterDisplay.app"] }
+            ]
+          },
+          {
+            "token": "betterdisplay-rolling",
+            "version": "latest",
+            "homepage": "https://betterdisplay.pro/",
+            "artifacts": [
+              { "app": ["BetterDisplay.app"] }
+            ]
+          },
+          {
             "token": "gpg-suite",
             "version": "2024.1",
             "homepage": "https://gpgtools.org/",
@@ -152,16 +179,76 @@ struct AppUpdateTests {
 
         let entries = try AppUpdateService.parseCaskCatalog(Data(catalogJSON.utf8))
         let appCask = entries.first { $0.token == "betterdisplay" }
+        let suffixedCask = entries.first { $0.token == "betterdisplay-suffixed" }
+        let rollingCask = entries.first { $0.token == "betterdisplay-rolling" }
         let pkgCask = entries.first { $0.token == "gpg-suite" }
 
         let systemAppURL = URL(fileURLWithPath: "/Applications/BetterDisplay.app", isDirectory: true)
         let userAppURL = URL(fileURLWithPath: "/Users/test/Applications/BetterDisplay.app", isDirectory: true)
 
-        expect(AppUpdateService.canUpdateViaHomebrew(appURL: systemAppURL, cask: appCask, isHomebrewAvailable: true))
-        expect(!AppUpdateService.canUpdateViaHomebrew(appURL: systemAppURL, cask: pkgCask, isHomebrewAvailable: true))
-        expect(!AppUpdateService.canUpdateViaHomebrew(appURL: userAppURL, cask: appCask, isHomebrewAvailable: true))
-        expect(!AppUpdateService.canUpdateViaHomebrew(appURL: systemAppURL, cask: appCask, isHomebrewAvailable: false))
-        expect(!AppUpdateService.canUpdateViaHomebrew(appURL: systemAppURL, cask: nil, isHomebrewAvailable: true))
+        expect(AppUpdateService.canUpdateViaHomebrew(
+            appURL: systemAppURL,
+            cask: appCask,
+            isHomebrewAvailable: true,
+            currentVersion: "5.2.1",
+            targetVersion: "5.3.3"
+        ))
+        expect(!AppUpdateService.canUpdateViaHomebrew(
+            appURL: systemAppURL,
+            cask: appCask,
+            isHomebrewAvailable: true,
+            currentVersion: "5.3.3",
+            targetVersion: "5.3.4"
+        ))
+        expect(!AppUpdateService.canUpdateViaHomebrew(
+            appURL: systemAppURL,
+            cask: appCask,
+            isHomebrewAvailable: true,
+            currentVersion: "5.2.1",
+            targetVersion: "5.3.4"
+        ))
+        expect(AppUpdateService.canUpdateViaHomebrew(
+            appURL: systemAppURL,
+            cask: suffixedCask,
+            isHomebrewAvailable: true,
+            currentVersion: "5.3.3",
+            targetVersion: "5.3.4"
+        ))
+        expect(!AppUpdateService.canUpdateViaHomebrew(
+            appURL: systemAppURL,
+            cask: rollingCask,
+            isHomebrewAvailable: true,
+            currentVersion: "5.3.3",
+            targetVersion: "5.3.4"
+        ))
+        expect(!AppUpdateService.canUpdateViaHomebrew(
+            appURL: systemAppURL,
+            cask: pkgCask,
+            isHomebrewAvailable: true,
+            currentVersion: "2023.1",
+            targetVersion: "2024.1"
+        ))
+        expect(!AppUpdateService.canUpdateViaHomebrew(
+            appURL: userAppURL,
+            cask: appCask,
+            isHomebrewAvailable: true,
+            currentVersion: "5.2.1",
+            targetVersion: "5.3.3"
+        ))
+        expect(!AppUpdateService.canUpdateViaHomebrew(
+            appURL: systemAppURL,
+            cask: appCask,
+            isHomebrewAvailable: false,
+            currentVersion: "5.2.1",
+            targetVersion: "5.3.3"
+        ))
+        expect(!AppUpdateService.canUpdateViaHomebrew(
+            appURL: systemAppURL,
+            cask: nil,
+            isHomebrewAvailable: true,
+            currentVersion: "5.2.1",
+            targetVersion: "5.3.3"
+        ))
     }
 
     private static func testEndToEndUpdateChecking() async throws {
@@ -634,6 +721,150 @@ struct AppUpdateTests {
         expectEqual(singleConcat.latestVersion, "0.2.14")
         expectEqual(singleConcat.source, .githubRelease)
         expectEqual(singleConcat.githubRepo, concatRepo)
+
+        // End-to-end: GitHub release newer than stale Homebrew cask disables Update via Brew until cask catches up
+        let bdRepo = GitHubRepo(owner: "waydabber", name: "BetterDisplay")
+        let bdApp = makeApp(
+            url: URL(fileURLWithPath: "/Applications/BetterDisplay.app", isDirectory: true),
+            name: "BetterDisplay",
+            bundleID: "pro.betterdisplay.BetterDisplay",
+            version: "5.3.3"
+        )
+        let makeBDCaskService: @Sendable (String) -> AppUpdateService = { caskVersion in
+            let bdCatalogJSON = """
+            [
+              {
+                "token": "betterdisplay",
+                "version": "\(caskVersion)",
+                "homepage": "https://betterdisplay.pro/",
+                "artifacts": [
+                  { "app": ["BetterDisplay.app"] },
+                  { "uninstall": [{ "quit": "pro.betterdisplay.BetterDisplay" }] }
+                ]
+              }
+            ]
+            """
+            return AppUpdateService(
+                fetcher: { url in
+                    if url == AppUpdateService.defaultCaskAPIURL {
+                        return Data(bdCatalogJSON.utf8)
+                    }
+                    throw URLError(.badServerResponse)
+                },
+                redirectResolver: { url in
+                    if url == bdRepo.latestReleaseURL {
+                        return URL(string: "https://github.com/waydabber/BetterDisplay/releases/tag/v5.3.4")
+                    }
+                    return nil
+                },
+                installedCaskTokensProvider: { ["betterdisplay"] },
+                isHomebrewAvailableProvider: { true },
+                customGitHubReposProvider: { ["pro.betterdisplay.betterdisplay": bdRepo] }
+            )
+        }
+
+        let staleCaskSummary = await makeBDCaskService("5.3.3").checkUpdates(for: [bdApp])
+        let staleBDResult = staleCaskSummary.updatesAvailable.first
+        expectEqual(staleBDResult?.source, .githubRelease)
+        expectEqual(staleBDResult?.latestVersion, "5.3.4")
+        expectEqual(staleBDResult?.caskToken, "betterdisplay")
+        expectEqual(staleBDResult?.canUpdateViaHomebrew, false)
+
+        let caughtUpCaskSummary = await makeBDCaskService("5.3.4").checkUpdates(for: [bdApp])
+        let caughtUpBDResult = caughtUpCaskSummary.updatesAvailable.first
+        expectEqual(caughtUpBDResult?.source, .githubRelease)
+        expectEqual(caughtUpBDResult?.latestVersion, "5.3.4")
+        expectEqual(caughtUpBDResult?.caskToken, "betterdisplay")
+        expectEqual(caughtUpBDResult?.canUpdateViaHomebrew, true)
+    }
+
+    private static func testHomebrewInstalledPrioritizesCaskOverSparkle() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacZestKit-BrewPriorityTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let bdURL = try createAppBundle(
+            in: root,
+            name: "BetterDisplay",
+            bundleID: "pro.betterdisplay.BetterDisplay",
+            version: "5.3.3",
+            sparkleFeedURL: "https://mock.local/betterdisplay-appcast.xml"
+        )
+        let bdApp = makeApp(
+            url: bdURL,
+            name: "BetterDisplay",
+            bundleID: "pro.betterdisplay.BetterDisplay",
+            version: "5.3.3"
+        )
+
+        let sparkleXML = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+          <channel>
+            <item>
+              <sparkle:channel>internal</sparkle:channel>
+              <enclosure url="https://mock.local/BetterDisplay-5.3.5.zip" sparkle:shortVersionString="5.3.5" />
+            </item>
+            <item>
+              <enclosure url="https://mock.local/BetterDisplay-5.3.4.dmg" sparkle:shortVersionString="5.3.4" />
+            </item>
+          </channel>
+        </rss>
+        """
+
+        let makeService: @Sendable (String, Set<String>) -> AppUpdateService = { caskVersion, installedTokens in
+            let catalogJSON = """
+            [
+              {
+                "token": "betterdisplay",
+                "version": "\(caskVersion)",
+                "homepage": "https://betterdisplay.pro/",
+                "artifacts": [
+                  { "app": ["BetterDisplay.app"] },
+                  { "uninstall": [{ "quit": "pro.betterdisplay.BetterDisplay" }] }
+                ]
+              }
+            ]
+            """
+            return AppUpdateService(
+                fetcher: { url in
+                    if url == AppUpdateService.defaultCaskAPIURL {
+                        return Data(catalogJSON.utf8)
+                    }
+                    if url.absoluteString == "https://mock.local/betterdisplay-appcast.xml" {
+                        return Data(sparkleXML.utf8)
+                    }
+                    throw URLError(.fileDoesNotExist)
+                },
+                installedCaskTokensProvider: { installedTokens },
+                isHomebrewAvailableProvider: { true }
+            )
+        }
+
+        // 1. Installed via Homebrew and cask is 5.3.3 -> uses Homebrew Cask and reports Up to Date
+        let brewUpToDate = await makeService("5.3.3", ["betterdisplay"]).checkUpdates(for: [bdApp])
+        expectEqual(brewUpToDate.updatesAvailable.count, 0)
+        expectEqual(brewUpToDate.upToDate.first?.source, .homebrewCask)
+        expectEqual(brewUpToDate.upToDate.first?.latestVersion, "5.3.3")
+        expectEqual(brewUpToDate.upToDate.first?.installedViaHomebrew, true)
+
+        // 2. Installed via Homebrew and cask is 5.3.4 -> uses Homebrew Cask and reports Update Available
+        let brewUpdate = await makeService("5.3.4", ["betterdisplay"]).checkUpdates(for: [bdApp])
+        expectEqual(brewUpdate.updatesAvailable.first?.source, .homebrewCask)
+        expectEqual(brewUpdate.updatesAvailable.first?.latestVersion, "5.3.4")
+        expectEqual(brewUpdate.updatesAvailable.first?.installedViaHomebrew, true)
+
+        // 3. Installed via Homebrew but cask tracks rolling 'latest' -> falls back to Sparkle (ignoring internal 5.3.5)
+        let brewRolling = await makeService("latest", ["betterdisplay"]).checkUpdates(for: [bdApp])
+        expectEqual(brewRolling.updatesAvailable.first?.source, .sparkle)
+        expectEqual(brewRolling.updatesAvailable.first?.latestVersion, "5.3.4")
+
+        // 4. Not installed via Homebrew -> uses Sparkle (ignoring internal 5.3.5)
+        let nonBrew = await makeService("5.3.3", []).checkUpdates(for: [bdApp])
+        expectEqual(nonBrew.updatesAvailable.first?.source, .sparkle)
+        expectEqual(nonBrew.updatesAvailable.first?.latestVersion, "5.3.4")
+        expectEqual(nonBrew.updatesAvailable.first?.installedViaHomebrew, false)
     }
 
     // MARK: - Helpers
