@@ -1,27 +1,37 @@
+import Darwin
 import Foundation
 
 struct AppUpdateService: Sendable {
     typealias DataFetcher = @Sendable (_ url: URL) async throws -> Data
+    typealias RedirectResolver = @Sendable (_ url: URL) async throws -> URL?
     typealias InstalledCaskTokensProvider = @Sendable () -> Set<String>
     typealias HomebrewAvailableProvider = @Sendable () -> Bool
+    typealias CustomGitHubReposProvider = @Sendable () -> [String: GitHubRepo]
 
     static let current = AppUpdateService()
     static let defaultCaskAPIURL = URL(string: "https://formulae.brew.sh/api/cask.json")!
+    static let customGitHubReposDefaultsKey = "MacZestKit.AppUpdate.GitHubRepos"
 
     private let fetcher: DataFetcher
+    private let redirectResolver: RedirectResolver
     private let installedCaskTokensProvider: InstalledCaskTokensProvider
     private let isHomebrewAvailableProvider: HomebrewAvailableProvider
+    private let customGitHubReposProvider: CustomGitHubReposProvider
     private let caskAPIURL: URL
 
     init(
         fetcher: @escaping DataFetcher = { try await AppUpdateService.liveFetch(url: $0) },
+        redirectResolver: @escaping RedirectResolver = { try await AppUpdateService.liveResolveRedirect(url: $0) },
         installedCaskTokensProvider: @escaping InstalledCaskTokensProvider = { AppUpdateService.liveInstalledCaskTokens() },
         isHomebrewAvailableProvider: @escaping HomebrewAvailableProvider = { HomebrewService.current.detectExecutablePath() != nil },
+        customGitHubReposProvider: @escaping CustomGitHubReposProvider = { AppUpdateService.loadCustomGitHubRepos() },
         caskAPIURL: URL = AppUpdateService.defaultCaskAPIURL
     ) {
         self.fetcher = fetcher
+        self.redirectResolver = redirectResolver
         self.installedCaskTokensProvider = installedCaskTokensProvider
         self.isHomebrewAvailableProvider = isHomebrewAvailableProvider
+        self.customGitHubReposProvider = customGitHubReposProvider
         self.caskAPIURL = caskAPIURL
     }
 
@@ -41,9 +51,60 @@ struct AppUpdateService: Sendable {
         let releaseNotes: String?
     }
 
+    struct GitHubRelease: Equatable, Sendable {
+        let version: String
+        let releaseURL: URL
+        let releaseNotes: String?
+    }
+
     struct BundleUpdateMetadata: Equatable, Sendable {
         let isAppStore: Bool
         let sparkleFeedURL: URL?
+        let detectedGitHubRepo: GitHubRepo?
+    }
+
+    static func loadCustomGitHubRepos(defaults: UserDefaults = .standard) -> [String: GitHubRepo] {
+        guard let rawDict = defaults.dictionary(forKey: customGitHubReposDefaultsKey) as? [String: String] else {
+            return [:]
+        }
+        var result: [String: GitHubRepo] = [:]
+        for (rawKey, rawValue) in rawDict {
+            let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !key.isEmpty, let repo = GitHubRepo.parse(rawValue) else { continue }
+            result[key] = repo
+        }
+        return result
+    }
+
+    static func saveCustomGitHubRepo(
+        _ repo: GitHubRepo?,
+        forBundleID bundleID: String,
+        defaults: UserDefaults = .standard
+    ) {
+        let key = bundleID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return }
+
+        var stored: [String: String] = [:]
+        if let existing = defaults.dictionary(forKey: customGitHubReposDefaultsKey) as? [String: String] {
+            for (existingKey, existingValue) in existing {
+                let normalizedKey = existingKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !normalizedKey.isEmpty {
+                    stored[normalizedKey] = existingValue
+                }
+            }
+        }
+
+        if let repo {
+            stored[key] = repo.slug
+        } else {
+            stored.removeValue(forKey: key)
+        }
+
+        if stored.isEmpty {
+            defaults.removeObject(forKey: customGitHubReposDefaultsKey)
+        } else {
+            defaults.set(stored, forKey: customGitHubReposDefaultsKey)
+        }
     }
 
     func checkUpdates(for apps: [InstalledApplication]) async -> AppUpdateSummary {
@@ -56,6 +117,7 @@ struct AppUpdateService: Sendable {
             installedCaskTokensProvider()
         }.value
 
+        let customGitHubRepos = customGitHubReposProvider()
         let (caskEntries, caskCatalogLoadFailed) = await caskCatalogResult
         let installedCaskTokens = await installedTokensTask
         let isHomebrewAvailable = isHomebrewAvailableProvider()
@@ -68,7 +130,8 @@ struct AppUpdateService: Sendable {
                         caskEntries: caskEntries,
                         caskCatalogLoadFailed: caskCatalogLoadFailed,
                         installedCaskTokens: installedCaskTokens,
-                        isHomebrewAvailable: isHomebrewAvailable
+                        isHomebrewAvailable: isHomebrewAvailable,
+                        customGitHubRepos: customGitHubRepos
                     )
                 }
             }
@@ -82,6 +145,30 @@ struct AppUpdateService: Sendable {
         }
 
         return AppUpdateSummary(checkedAt: Date(), results: results)
+    }
+
+    func checkUpdate(for app: InstalledApplication) async -> AppUpdateResult {
+        let normalizedBundleID = app.bundleID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let customRepos = customGitHubReposProvider()
+        if !normalizedBundleID.isEmpty, customRepos[normalizedBundleID] != nil {
+            return await checkUpdate(
+                for: app,
+                caskEntries: [],
+                caskCatalogLoadFailed: false,
+                installedCaskTokens: [],
+                isHomebrewAvailable: false,
+                customGitHubRepos: customRepos
+            )
+        }
+
+        let summary = await checkUpdates(for: [app])
+        return summary.results.first ?? AppUpdateResult(
+            appURL: app.url,
+            appName: app.name,
+            bundleID: app.bundleID,
+            currentVersion: app.version,
+            status: .unableToCheck(reason: "Unable to check update")
+        )
     }
 
     private func fetchCaskCatalog() async -> (entries: [CaskCatalogEntry], failed: Bool) {
@@ -99,7 +186,8 @@ struct AppUpdateService: Sendable {
         caskEntries: [CaskCatalogEntry],
         caskCatalogLoadFailed: Bool,
         installedCaskTokens: Set<String>,
-        isHomebrewAvailable: Bool
+        isHomebrewAvailable: Bool,
+        customGitHubRepos: [String: GitHubRepo]
     ) async -> AppUpdateResult {
         let currentVersion = app.version.trimmingCharacters(in: .whitespacesAndNewlines)
         if currentVersion.isEmpty {
@@ -112,7 +200,7 @@ struct AppUpdateService: Sendable {
             )
         }
 
-        let normalizedBundleID = app.bundleID.lowercased()
+        let normalizedBundleID = app.bundleID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if normalizedBundleID.hasPrefix("com.apple.") && normalizedBundleID != "com.apple.iconcomposer" {
             return AppUpdateResult(
                 appURL: app.url,
@@ -130,6 +218,19 @@ struct AppUpdateService: Sendable {
             cask: matchedCask,
             isHomebrewAvailable: isHomebrewAvailable
         )
+
+        if let manualRepo = customGitHubRepos[normalizedBundleID] {
+            return await checkGitHubReleaseResult(
+                for: app,
+                currentVersion: currentVersion,
+                repo: manualRepo,
+                isManual: true,
+                matchedCask: matchedCask,
+                isInstalledViaBrew: isInstalledViaBrew,
+                brewEligible: brewEligible
+            )
+        }
+
         let metadata = Self.readBundleMetadata(at: app.url)
 
         if metadata.isAppStore {
@@ -165,7 +266,7 @@ struct AppUpdateService: Sendable {
                 )
             }
 
-            if metadata.sparkleFeedURL == nil && matchedCask == nil {
+            if metadata.sparkleFeedURL == nil && matchedCask == nil && metadata.detectedGitHubRepo == nil {
                 return AppUpdateResult(
                     appURL: app.url,
                     appName: app.name,
@@ -212,51 +313,65 @@ struct AppUpdateService: Sendable {
 
         if let cask = matchedCask {
             if AppVersionComparator.isRollingVersion(cask.version) {
+                if metadata.detectedGitHubRepo == nil {
+                    return AppUpdateResult(
+                        appURL: app.url,
+                        appName: app.name,
+                        bundleID: app.bundleID,
+                        currentVersion: app.version,
+                        status: .unableToCheck(reason: "Homebrew Cask tracks rolling 'latest' version")
+                    )
+                }
+            } else {
+                let displayLatest = AppVersionComparator.normalize(cask.version)
+                let latestVersion = displayLatest.isEmpty ? cask.version : displayLatest
+                if AppVersionComparator.isNewer(cask.version, than: currentVersion) {
+                    return AppUpdateResult(
+                        appURL: app.url,
+                        appName: app.name,
+                        bundleID: app.bundleID,
+                        currentVersion: app.version,
+                        status: .updateAvailable(
+                            latestVersion: latestVersion,
+                            source: .homebrewCask,
+                            actionURL: cask.homepage ?? cask.downloadURL,
+                            releaseNotes: nil,
+                            caskToken: cask.token,
+                            installedViaHomebrew: isInstalledViaBrew,
+                            canUpdateViaHomebrew: brewEligible
+                        )
+                    )
+                }
                 return AppUpdateResult(
                     appURL: app.url,
                     appName: app.name,
                     bundleID: app.bundleID,
                     currentVersion: app.version,
-                    status: .unableToCheck(reason: "Homebrew Cask tracks rolling 'latest' version")
-                )
-            }
-
-            let displayLatest = AppVersionComparator.normalize(cask.version)
-            let latestVersion = displayLatest.isEmpty ? cask.version : displayLatest
-            if AppVersionComparator.isNewer(cask.version, than: currentVersion) {
-                return AppUpdateResult(
-                    appURL: app.url,
-                    appName: app.name,
-                    bundleID: app.bundleID,
-                    currentVersion: app.version,
-                    status: .updateAvailable(
+                    status: .upToDate(
                         latestVersion: latestVersion,
                         source: .homebrewCask,
-                        actionURL: cask.homepage ?? cask.downloadURL,
-                        releaseNotes: nil,
                         caskToken: cask.token,
-                        installedViaHomebrew: isInstalledViaBrew,
-                        canUpdateViaHomebrew: brewEligible
+                        installedViaHomebrew: isInstalledViaBrew
                     )
                 )
             }
-            return AppUpdateResult(
-                appURL: app.url,
-                appName: app.name,
-                bundleID: app.bundleID,
-                currentVersion: app.version,
-                status: .upToDate(
-                    latestVersion: latestVersion,
-                    source: .homebrewCask,
-                    caskToken: cask.token,
-                    installedViaHomebrew: isInstalledViaBrew
-                )
+        }
+
+        if let detectedRepo = metadata.detectedGitHubRepo {
+            return await checkGitHubReleaseResult(
+                for: app,
+                currentVersion: currentVersion,
+                repo: detectedRepo,
+                isManual: false,
+                matchedCask: matchedCask,
+                isInstalledViaBrew: isInstalledViaBrew,
+                brewEligible: brewEligible
             )
         }
 
         let reason = caskCatalogLoadFailed
-            ? "No App Store or Sparkle feed; Homebrew catalog unavailable"
-            : "No App Store, Sparkle feed, or Homebrew Cask match"
+            ? "No App Store, Sparkle, or GitHub match; Homebrew catalog unavailable"
+            : "No App Store, Sparkle feed, Homebrew Cask, or GitHub repo match"
         return AppUpdateResult(
             appURL: app.url,
             appName: app.name,
@@ -264,6 +379,80 @@ struct AppUpdateService: Sendable {
             currentVersion: app.version,
             status: .unableToCheck(reason: reason)
         )
+    }
+
+    private func checkGitHubReleaseResult(
+        for app: InstalledApplication,
+        currentVersion: String,
+        repo: GitHubRepo,
+        isManual: Bool,
+        matchedCask: CaskCatalogEntry?,
+        isInstalledViaBrew: Bool,
+        brewEligible: Bool
+    ) async -> AppUpdateResult {
+        guard let release = await fetchGitHubRelease(for: repo) else {
+            return AppUpdateResult(
+                appURL: app.url,
+                appName: app.name,
+                bundleID: app.bundleID,
+                currentVersion: app.version,
+                status: .unableToCheck(reason: "Could not fetch GitHub releases for \(repo.slug)"),
+                githubRepo: repo,
+                isManualGitHubRepo: isManual
+            )
+        }
+
+        if AppVersionComparator.isNewer(release.version, than: currentVersion) {
+            return AppUpdateResult(
+                appURL: app.url,
+                appName: app.name,
+                bundleID: app.bundleID,
+                currentVersion: app.version,
+                status: .updateAvailable(
+                    latestVersion: release.version,
+                    source: .githubRelease,
+                    actionURL: release.releaseURL,
+                    releaseNotes: release.releaseNotes,
+                    caskToken: matchedCask?.token,
+                    installedViaHomebrew: isInstalledViaBrew,
+                    canUpdateViaHomebrew: brewEligible
+                ),
+                githubRepo: repo,
+                isManualGitHubRepo: isManual
+            )
+        }
+
+        return AppUpdateResult(
+            appURL: app.url,
+            appName: app.name,
+            bundleID: app.bundleID,
+            currentVersion: app.version,
+            status: .upToDate(
+                latestVersion: release.version,
+                source: .githubRelease,
+                caskToken: matchedCask?.token,
+                installedViaHomebrew: isInstalledViaBrew
+            ),
+            githubRepo: repo,
+            isManualGitHubRepo: isManual
+        )
+    }
+
+    private func fetchGitHubRelease(for repo: GitHubRepo) async -> GitHubRelease? {
+        if let resolvedURL = try? await redirectResolver(repo.latestReleaseURL),
+           let tag = Self.extractTag(fromReleaseURL: resolvedURL) {
+            let version = Self.extractVersion(fromGitHubTag: tag)
+            if !version.isEmpty, !AppVersionComparator.isRollingVersion(version) {
+                return GitHubRelease(version: version, releaseURL: resolvedURL, releaseNotes: nil)
+            }
+        }
+
+        if let data = try? await fetcher(repo.releasesAtomURL),
+           let atomRelease = Self.parseGitHubReleasesAtom(data) {
+            return atomRelease
+        }
+
+        return nil
     }
 
     private func fetchITunesLookup(bundleID: String) async -> (version: String, storeURL: URL?)? {
@@ -295,7 +484,32 @@ struct AppUpdateService: Sendable {
             }
         }
 
-        return BundleUpdateMetadata(isAppStore: isAppStore, sparkleFeedURL: sparkleFeedURL)
+        var detectedGitHubRepo: GitHubRepo?
+        let appUpdateYAMLURL = contentsURL.appendingPathComponent("Resources/app-update.yml", isDirectory: false)
+        if let yamlText = try? String(contentsOf: appUpdateYAMLURL, encoding: .utf8) {
+            detectedGitHubRepo = parseElectronAppUpdateYAML(yamlText)
+        }
+        if detectedGitHubRepo == nil,
+           let whereFromsData = readWhereFromsXattr(at: appURL) {
+            detectedGitHubRepo = parseWhereFromsGitHubRepo(plistData: whereFromsData)
+        }
+
+        return BundleUpdateMetadata(
+            isAppStore: isAppStore,
+            sparkleFeedURL: sparkleFeedURL,
+            detectedGitHubRepo: detectedGitHubRepo
+        )
+    }
+
+    private static func readWhereFromsXattr(at url: URL) -> Data? {
+        let attrName = "com.apple.metadata:kMDItemWhereFroms"
+        let size = getxattr(url.path, attrName, nil, 0, 0, XATTR_NOFOLLOW)
+        guard size > 0 else { return nil }
+
+        var buffer = [UInt8](repeating: 0, count: size)
+        let readSize = getxattr(url.path, attrName, &buffer, size, 0, XATTR_NOFOLLOW)
+        guard readSize > 0 else { return nil }
+        return Data(buffer.prefix(readSize))
     }
 
     // MARK: - Parsers & Matchers
@@ -469,6 +683,136 @@ struct AppUpdateService: Sendable {
         return best
     }
 
+    static func parseElectronAppUpdateYAML(_ text: String) -> GitHubRepo? {
+        var provider: String?
+        var owner: String?
+        var repo: String?
+
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
+            guard let colonIndex = line.firstIndex(of: ":") else { continue }
+
+            let key = line[..<colonIndex].trimmingCharacters(in: .whitespaces).lowercased()
+            let rawValue = String(line[line.index(after: colonIndex)...])
+            let value = cleanYAMLValue(rawValue)
+
+            switch key {
+            case "provider":
+                provider = value
+            case "owner":
+                owner = value
+            case "repo":
+                repo = value
+            default:
+                break
+            }
+        }
+
+        guard provider?.lowercased() == "github",
+              let owner, !owner.isEmpty,
+              let repo, !repo.isEmpty else {
+            return nil
+        }
+        return GitHubRepo.parse("\(owner)/\(repo)")
+    }
+
+    static func parseWhereFromsGitHubRepo(plistData: Data) -> GitHubRepo? {
+        guard let entries = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String] else {
+            return nil
+        }
+        for entry in entries {
+            let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let url = URL(string: trimmed),
+                  let host = url.host?.lowercased(),
+                  host == "github.com" || host == "www.github.com" else {
+                continue
+            }
+            let components = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+            guard components.count >= 3,
+                  components[2].lowercased() == "releases",
+                  let repo = GitHubRepo.parse(trimmed) else {
+                continue
+            }
+            return repo
+        }
+        return nil
+    }
+
+    static func extractTag(fromReleaseURL url: URL) -> String? {
+        if let host = url.host?.lowercased(),
+           host != "github.com" && host != "www.github.com" {
+            return nil
+        }
+        let components = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard components.count >= 5,
+              components[2].lowercased() == "releases",
+              components[3].lowercased() == "tag" else {
+            return nil
+        }
+        let rawTag = components[4...].joined(separator: "/")
+        let decoded = rawTag.removingPercentEncoding ?? rawTag
+        let trimmed = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func extractVersion(fromGitHubTag tag: String) -> String {
+        let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+
+        let direct = AppVersionComparator.normalize(trimmed)
+        if let first = direct.first, first.isNumber {
+            return direct
+        }
+
+        if let regex = try? NSRegularExpression(
+            pattern: #"(?:^|[-_/])[vV]?(\d+(?:\.\d+)+(?:-[A-Za-z0-9.]+)?)$"#
+        ) {
+            let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+            if let match = regex.firstMatch(in: trimmed, range: range),
+               let captureRange = Range(match.range(at: 1), in: trimmed) {
+                return AppVersionComparator.normalize(String(trimmed[captureRange]))
+            }
+        }
+
+        return direct
+    }
+
+    static func parseGitHubReleasesAtom(_ data: Data) -> GitHubRelease? {
+        let parser = GitHubReleasesAtomXMLParser(data: data)
+        let entries = parser.parse()
+        guard !entries.isEmpty else { return nil }
+
+        let stableEntries = entries.filter { !$0.version.contains("-") }
+        let pool = stableEntries.isEmpty ? entries : stableEntries
+
+        var best: GitHubRelease?
+        for entry in pool {
+            if let currentBest = best {
+                if AppVersionComparator.isNewer(entry.version, than: currentBest.version) {
+                    best = entry
+                }
+            } else {
+                best = entry
+            }
+        }
+        return best
+    }
+
+    private static func cleanYAMLValue(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("\""), let closing = trimmed.dropFirst().firstIndex(of: "\"") {
+            return String(trimmed[trimmed.index(after: trimmed.startIndex)..<closing])
+        }
+        if trimmed.hasPrefix("'"), let closing = trimmed.dropFirst().firstIndex(of: "'") {
+            return String(trimmed[trimmed.index(after: trimmed.startIndex)..<closing])
+        }
+        if let commentRange = trimmed.range(of: " #") {
+            return trimmed[..<commentRange.lowerBound].trimmingCharacters(in: .whitespaces)
+        }
+        return trimmed
+    }
+
     // MARK: - Helpers
 
     private static func isPrereleaseCaskToken(_ token: String) -> Bool {
@@ -556,6 +900,42 @@ struct AppUpdateService: Sendable {
             )
         }
         return data
+    }
+
+    static func liveResolveRedirect(url: URL) async throws -> URL? {
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 15
+        request.setValue("MacZestKit", forHTTPHeaderField: "User-Agent")
+
+        let delegate = NoRedirectDelegate()
+        let (_, response) = try await URLSession.shared.data(for: request, delegate: delegate)
+        guard let http = response as? HTTPURLResponse else { return nil }
+
+        if (300...399).contains(http.statusCode),
+           let location = http.value(forHTTPHeaderField: "Location")?
+               .trimmingCharacters(in: .whitespacesAndNewlines),
+           !location.isEmpty {
+            return URL(string: location, relativeTo: url)?.absoluteURL
+        }
+
+        if (200...299).contains(http.statusCode) {
+            return http.url ?? url
+        }
+
+        return nil
+    }
+}
+
+private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }
 
@@ -694,5 +1074,123 @@ private final class SparkleAppcastXMLParser: NSObject, XMLParserDelegate {
             }
         }
         return nil
+    }
+}
+
+private final class GitHubReleasesAtomXMLParser: NSObject, XMLParserDelegate {
+    private let data: Data
+    private var releases: [AppUpdateService.GitHubRelease] = []
+
+    private var insideEntry = false
+    private var textBuffer = ""
+    private var entryID = ""
+    private var alternateURL: URL?
+    private var contentText = ""
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    func parse() -> [AppUpdateService.GitHubRelease] {
+        let parser = XMLParser(data: data)
+        parser.delegate = self
+        parser.shouldProcessNamespaces = false
+        parser.parse()
+        return releases
+    }
+
+    func parser(
+        _ parser: XMLParser,
+        didStartElement elementName: String,
+        namespaceURI: String?,
+        qualifiedName qName: String?,
+        attributes attributeDict: [String: String] = [:]
+    ) {
+        let localName = Self.stripPrefix(elementName).lowercased()
+        textBuffer = ""
+
+        if localName == "entry" {
+            insideEntry = true
+            entryID = ""
+            alternateURL = nil
+            contentText = ""
+            return
+        }
+
+        guard insideEntry else { return }
+
+        if localName == "link" {
+            let rel = attributeDict["rel"]?.lowercased()
+            if rel == nil || rel == "alternate",
+               let href = attributeDict["href"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+               let parsed = URL(string: href) {
+                alternateURL = parsed
+            }
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        guard insideEntry else { return }
+        textBuffer.append(string)
+    }
+
+    func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+        guard insideEntry, let text = String(data: CDATABlock, encoding: .utf8) else { return }
+        textBuffer.append(text)
+    }
+
+    func parser(
+        _ parser: XMLParser,
+        didEndElement elementName: String,
+        namespaceURI: String?,
+        qualifiedName qName: String?
+    ) {
+        guard insideEntry else { return }
+        let localName = Self.stripPrefix(elementName).lowercased()
+        let trimmed = textBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        switch localName {
+        case "id":
+            if !trimmed.isEmpty { entryID = trimmed }
+        case "content":
+            if !trimmed.isEmpty { contentText = trimmed }
+        case "entry":
+            let tag = alternateURL.flatMap(AppUpdateService.extractTag(fromReleaseURL:))
+                ?? Self.extractTagFromAtomID(entryID)
+            if let tag, let releaseURL = alternateURL {
+                let version = AppUpdateService.extractVersion(fromGitHubTag: tag)
+                if !version.isEmpty, !AppVersionComparator.isRollingVersion(version) {
+                    releases.append(
+                        AppUpdateService.GitHubRelease(
+                            version: version,
+                            releaseURL: releaseURL,
+                            releaseNotes: contentText.isEmpty ? nil : contentText
+                        )
+                    )
+                }
+            }
+            insideEntry = false
+        default:
+            break
+        }
+
+        textBuffer = ""
+    }
+
+    private static func extractTagFromAtomID(_ rawID: String) -> String? {
+        guard !rawID.isEmpty,
+              let slashIndex = rawID.lastIndex(of: "/") else {
+            return nil
+        }
+        let candidate = String(rawID[rawID.index(after: slashIndex)...])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return candidate.isEmpty ? nil : candidate
+    }
+
+    private static func stripPrefix(_ name: String) -> String {
+        if let colon = name.lastIndex(of: ":") {
+            return String(name[name.index(after: colon)...])
+        }
+        return name
     }
 }

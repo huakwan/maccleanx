@@ -7,7 +7,12 @@ struct AppUpdateTests {
             ("AppUpdateService parses Sparkle appcast XML and selects highest macOS release", { testSparkleAppcastParsing() }),
             ("AppUpdateService parses Homebrew cask catalog and rejects false-positive bundle IDs", { try testCaskCatalogAndMatching() }),
             ("AppUpdateService checks Homebrew direct-update eligibility guards", { try testHomebrewUpdateEligibility() }),
-            ("AppUpdateService checks App Store, Sparkle, Homebrew Cask, and groups unableToCheck apps", { try await testEndToEndUpdateChecking() })
+            ("AppUpdateService checks App Store, Sparkle, Homebrew Cask, and groups unableToCheck apps", { try await testEndToEndUpdateChecking() }),
+            ("GitHubRepo.parse validates slugs, GitHub URLs, and rejects invalid/non-GitHub inputs", { testGitHubRepoParsing() }),
+            ("AppUpdateService extracts GitHub tags, versions, and parses releases Atom feed", { testGitHubTagVersionAndAtomParsing() }),
+            ("AppUpdateService detects GitHub repo from app-update.yml and kMDItemWhereFroms", { try testGitHubBundleMetadataDetection() }),
+            ("AppUpdateService persists custom GitHub repo mappings per bundle ID", { testCustomGitHubRepoPersistence() }),
+            ("AppUpdateService checks manual and auto-detected GitHub releases end to end", { try await testGitHubEndToEndUpdateChecking() })
         ]
 
         for (name, test) in tests {
@@ -388,6 +393,247 @@ struct AppUpdateTests {
         let fallbackSummary = await failingCatalogService.checkUpdates(for: apps)
         expectEqual(fallbackSummary.updatesAvailable.map(\.appName), ["BetterDisplay", "LINE"])
         expect(fallbackSummary.unableToCheck.contains { $0.appName == "Discord" })
+    }
+
+    private static func testGitHubRepoParsing() {
+        expectEqual(GitHubRepo.parse("jub0t/concat"), GitHubRepo(owner: "jub0t", name: "concat"))
+        expectEqual(GitHubRepo.parse("  https://github.com/jub0t/concat  "), GitHubRepo(owner: "jub0t", name: "concat"))
+        expectEqual(GitHubRepo.parse("https://github.com/jub0t/concat/releases/latest"), GitHubRepo(owner: "jub0t", name: "concat"))
+        expectEqual(GitHubRepo.parse("http://www.github.com/jub0t/concat.git"), GitHubRepo(owner: "jub0t", name: "concat"))
+        expectEqual(GitHubRepo.parse("github.com/huakwan/maczestkit/releases"), GitHubRepo(owner: "huakwan", name: "maczestkit"))
+
+        expectEqual(GitHubRepo.parse(""), nil)
+        expectEqual(GitHubRepo.parse("concat"), nil)
+        expectEqual(GitHubRepo.parse("https://gitlab.com/jub0t/concat"), nil)
+        expectEqual(GitHubRepo.parse("file:///Users/test/concat"), nil)
+        expectEqual(GitHubRepo.parse("jub0t/.."), nil)
+        expectEqual(GitHubRepo.parse("jub0t/."), nil)
+        expectEqual(GitHubRepo.parse("jub0t/concat/extra"), nil)
+    }
+
+    private static func testGitHubTagVersionAndAtomParsing() {
+        let releaseURL = URL(string: "https://github.com/jub0t/concat/releases/tag/v0.2.14")!
+        expectEqual(AppUpdateService.extractTag(fromReleaseURL: releaseURL), "v0.2.14")
+        expectEqual(
+            AppUpdateService.extractTag(fromReleaseURL: URL(string: "https://github.com/org/app/releases/tag/app%2Fv1.2.3")!),
+            "app/v1.2.3"
+        )
+        expectEqual(AppUpdateService.extractTag(fromReleaseURL: URL(string: "https://gitlab.com/jub0t/concat/releases/tag/v0.2.14")!), nil)
+
+        expectEqual(AppUpdateService.extractVersion(fromGitHubTag: "v0.2.13"), "0.2.13")
+        expectEqual(AppUpdateService.extractVersion(fromGitHubTag: "concat-v0.2.13"), "0.2.13")
+        expectEqual(AppUpdateService.extractVersion(fromGitHubTag: "release-1.2.0-beta.1"), "1.2.0-beta.1")
+        expectEqual(AppUpdateService.extractVersion(fromGitHubTag: "mac_2.1.0"), "2.1.0")
+
+        let atomWithStableAndPrerelease = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>tag:github.com,2008:Repository/1/v0.3.0-beta.1</id>
+            <link rel="alternate" type="text/html" href="https://github.com/jub0t/concat/releases/tag/v0.3.0-beta.1"/>
+            <content type="html">Beta release</content>
+          </entry>
+          <entry>
+            <id>tag:github.com,2008:Repository/1/v0.2.14</id>
+            <link rel="alternate" type="text/html" href="https://github.com/jub0t/concat/releases/tag/v0.2.14"/>
+            <content type="html">Stable release</content>
+          </entry>
+          <entry>
+            <id>tag:github.com,2008:Repository/1/v0.2.13</id>
+            <link rel="alternate" type="text/html" href="https://github.com/jub0t/concat/releases/tag/v0.2.13"/>
+            <content type="html">Previous stable</content>
+          </entry>
+        </feed>
+        """
+        let bestStable = AppUpdateService.parseGitHubReleasesAtom(Data(atomWithStableAndPrerelease.utf8))
+        expectEqual(bestStable?.version, "0.2.14")
+        expectEqual(bestStable?.releaseURL, URL(string: "https://github.com/jub0t/concat/releases/tag/v0.2.14"))
+        expectEqual(bestStable?.releaseNotes, "Stable release")
+
+        let atomPrereleaseOnly = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>tag:github.com,2008:Repository/1/v0.3.0-beta.2</id>
+            <link rel="alternate" type="text/html" href="https://github.com/jub0t/concat/releases/tag/v0.3.0-beta.2"/>
+          </entry>
+          <entry>
+            <id>tag:github.com,2008:Repository/1/v0.3.0-beta.1</id>
+            <link rel="alternate" type="text/html" href="https://github.com/jub0t/concat/releases/tag/v0.3.0-beta.1"/>
+          </entry>
+        </feed>
+        """
+        let bestPre = AppUpdateService.parseGitHubReleasesAtom(Data(atomPrereleaseOnly.utf8))
+        expectEqual(bestPre?.version, "0.3.0-beta.2")
+    }
+
+    private static func testGitHubBundleMetadataDetection() throws {
+        let yaml = """
+        # electron-builder config
+        provider: github
+        owner: "example-org"
+        repo: 'desktop-app' # trailing comment
+        releaseType: release
+        """
+        expectEqual(
+            AppUpdateService.parseElectronAppUpdateYAML(yaml),
+            GitHubRepo(owner: "example-org", name: "desktop-app")
+        )
+        expectEqual(
+            AppUpdateService.parseElectronAppUpdateYAML("provider: generic\nurl: https://example.com"),
+            nil
+        )
+
+        let whereFroms = ["https://github.com/jub0t/concat/releases/download/v0.2.13/Concat.zip"]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: whereFroms, format: .binary, options: 0)
+        expectEqual(
+            AppUpdateService.parseWhereFromsGitHubRepo(plistData: plistData),
+            GitHubRepo(owner: "jub0t", name: "concat")
+        )
+
+        let nonReleaseWhereFroms = ["https://github.com/jub0t/concat/issues/1"]
+        let nonReleasePlist = try PropertyListSerialization.data(fromPropertyList: nonReleaseWhereFroms, format: .binary, options: 0)
+        expectEqual(AppUpdateService.parseWhereFromsGitHubRepo(plistData: nonReleasePlist), nil)
+
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacZestKit-GitHubMetaTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let electronAppURL = try createAppBundle(
+            in: root,
+            name: "ElectronSample",
+            bundleID: "com.example.electron",
+            version: "1.0.0"
+        )
+        let resourcesDir = electronAppURL.appendingPathComponent("Contents/Resources", isDirectory: true)
+        try FileManager.default.createDirectory(at: resourcesDir, withIntermediateDirectories: true)
+        try Data("provider: github\nowner: acme\nrepo: electron-sample\n".utf8)
+            .write(to: resourcesDir.appendingPathComponent("app-update.yml"))
+
+        let meta = AppUpdateService.readBundleMetadata(at: electronAppURL)
+        expectEqual(meta.detectedGitHubRepo, GitHubRepo(owner: "acme", name: "electron-sample"))
+    }
+
+    private static func testCustomGitHubRepoPersistence() {
+        let suiteName = "MacZestKit.AppUpdateTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            preconditionFailure("Failed to create isolated UserDefaults suite")
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let concatRepo = GitHubRepo(owner: "jub0t", name: "concat")
+        AppUpdateService.saveCustomGitHubRepo(concatRepo, forBundleID: "  APP.Concat.Editor ", defaults: defaults)
+
+        let loaded = AppUpdateService.loadCustomGitHubRepos(defaults: defaults)
+        expectEqual(loaded, ["app.concat.editor": concatRepo])
+
+        AppUpdateService.saveCustomGitHubRepo(nil, forBundleID: "app.concat.editor", defaults: defaults)
+        expectEqual(AppUpdateService.loadCustomGitHubRepos(defaults: defaults), [:])
+    }
+
+    private static func testGitHubEndToEndUpdateChecking() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacZestKit-GitHubE2E-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // 1. Concat manually linked -> redirect returns v0.2.14 (update available)
+        let concatURL = try createAppBundle(
+            in: root,
+            name: "Concat",
+            bundleID: "app.concat.editor",
+            version: "0.2.13"
+        )
+        // 2. Auto-detected Electron app -> redirect fails, falls back to Atom feed (up to date)
+        let autoAppURL = try createAppBundle(
+            in: root,
+            name: "AutoGitHubApp",
+            bundleID: "com.example.autogithub",
+            version: "2.1.0"
+        )
+        let resourcesDir = autoAppURL.appendingPathComponent("Contents/Resources", isDirectory: true)
+        try FileManager.default.createDirectory(at: resourcesDir, withIntermediateDirectories: true)
+        try Data("provider: github\nowner: example\nrepo: auto-app\n".utf8)
+            .write(to: resourcesDir.appendingPathComponent("app-update.yml"))
+        // 3. Manually linked app where both redirect and Atom fail -> unableToCheck preserving repo
+        let failingManualURL = try createAppBundle(
+            in: root,
+            name: "BrokenLinkApp",
+            bundleID: "com.example.brokenlink",
+            version: "1.0.0"
+        )
+
+        let concatApp = makeApp(url: concatURL, name: "Concat", bundleID: "app.concat.editor", version: "0.2.13")
+        let autoApp = makeApp(url: autoAppURL, name: "AutoGitHubApp", bundleID: "com.example.autogithub", version: "2.1.0")
+        let brokenApp = makeApp(url: failingManualURL, name: "BrokenLinkApp", bundleID: "com.example.brokenlink", version: "1.0.0")
+
+        let concatRepo = GitHubRepo(owner: "jub0t", name: "concat")
+        let brokenRepo = GitHubRepo(owner: "example", name: "missing-repo")
+
+        let autoAtomXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>tag:github.com,2008:Repository/2/v2.1.0</id>
+            <link rel="alternate" type="text/html" href="https://github.com/example/auto-app/releases/tag/v2.1.0"/>
+          </entry>
+        </feed>
+        """
+
+        let service = AppUpdateService(
+            fetcher: { url in
+                if url == AppUpdateService.defaultCaskAPIURL {
+                    return Data("[]".utf8)
+                }
+                if url == GitHubRepo(owner: "example", name: "auto-app").releasesAtomURL {
+                    return Data(autoAtomXML.utf8)
+                }
+                throw URLError(.badServerResponse)
+            },
+            redirectResolver: { url in
+                if url == concatRepo.latestReleaseURL {
+                    return URL(string: "https://github.com/jub0t/concat/releases/tag/v0.2.14")
+                }
+                return nil
+            },
+            installedCaskTokensProvider: { [] },
+            isHomebrewAvailableProvider: { false },
+            customGitHubReposProvider: {
+                [
+                    "app.concat.editor": concatRepo,
+                    "com.example.brokenlink": brokenRepo
+                ]
+            }
+        )
+
+        let summary = await service.checkUpdates(for: [concatApp, autoApp, brokenApp])
+        expectEqual(summary.updatesAvailable.map(\.appName), ["Concat"])
+        expectEqual(summary.upToDate.map(\.appName), ["AutoGitHubApp"])
+        expectEqual(summary.unableToCheck.map(\.appName), ["BrokenLinkApp"])
+
+        let concatResult = summary.updatesAvailable.first
+        expectEqual(concatResult?.source, .githubRelease)
+        expectEqual(concatResult?.latestVersion, "0.2.14")
+        expectEqual(concatResult?.actionURL, URL(string: "https://github.com/jub0t/concat/releases/tag/v0.2.14"))
+        expectEqual(concatResult?.githubRepo, concatRepo)
+        expectEqual(concatResult?.isManualGitHubRepo, true)
+
+        let autoResult = summary.upToDate.first
+        expectEqual(autoResult?.source, .githubRelease)
+        expectEqual(autoResult?.latestVersion, "2.1.0")
+        expectEqual(autoResult?.githubRepo, GitHubRepo(owner: "example", name: "auto-app"))
+        expectEqual(autoResult?.isManualGitHubRepo, false)
+
+        let brokenResult = summary.unableToCheck.first
+        expectEqual(brokenResult?.githubRepo, brokenRepo)
+        expectEqual(brokenResult?.isManualGitHubRepo, true)
+
+        // Single-app checkUpdate(for:) works directly for manually linked apps
+        let singleConcat = await service.checkUpdate(for: concatApp)
+        expectEqual(singleConcat.latestVersion, "0.2.14")
+        expectEqual(singleConcat.source, .githubRelease)
+        expectEqual(singleConcat.githubRepo, concatRepo)
     }
 
     // MARK: - Helpers

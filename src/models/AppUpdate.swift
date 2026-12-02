@@ -4,6 +4,89 @@ enum AppUpdateSource: String, Codable, Equatable, Sendable {
     case appStore = "App Store"
     case sparkle = "Sparkle"
     case homebrewCask = "Homebrew Cask"
+    case githubRelease = "GitHub"
+}
+
+struct GitHubRepo: Equatable, Hashable, Codable, Sendable {
+    let owner: String
+    let name: String
+
+    var slug: String { "\(owner)/\(name)" }
+
+    var releasesPageURL: URL {
+        URL(string: "https://github.com/\(owner)/\(name)/releases")!
+    }
+
+    var latestReleaseURL: URL {
+        URL(string: "https://github.com/\(owner)/\(name)/releases/latest")!
+    }
+
+    var releasesAtomURL: URL {
+        URL(string: "https://github.com/\(owner)/\(name)/releases.atom")!
+    }
+
+    static func parse(_ raw: String) -> GitHubRepo? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let ownerRaw: String
+        let repoRaw: String
+
+        if trimmed.contains("://") {
+            guard let url = URL(string: trimmed),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  let host = url.host?.lowercased(),
+                  host == "github.com" || host == "www.github.com" else {
+                return nil
+            }
+            let components = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+            guard components.count >= 2 else { return nil }
+            ownerRaw = components[0]
+            repoRaw = components[1]
+        } else {
+            let lower = trimmed.lowercased()
+            if lower.hasPrefix("github.com/") || lower.hasPrefix("www.github.com/") {
+                guard let url = URL(string: "https://\(trimmed)"),
+                      let host = url.host?.lowercased(),
+                      host == "github.com" || host == "www.github.com" else {
+                    return nil
+                }
+                let components = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+                guard components.count >= 2 else { return nil }
+                ownerRaw = components[0]
+                repoRaw = components[1]
+            } else {
+                let withoutTrailingSlashes = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                let components = withoutTrailingSlashes.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+                guard components.count == 2 else { return nil }
+                ownerRaw = components[0]
+                repoRaw = components[1]
+            }
+        }
+
+        var cleanedRepo = repoRaw
+        if cleanedRepo.lowercased().hasSuffix(".git") {
+            cleanedRepo = String(cleanedRepo.dropLast(4))
+        }
+
+        guard cleanedRepo != ".", cleanedRepo != "..",
+              ownerRaw.range(of: #"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"#, options: .regularExpression) != nil,
+              cleanedRepo.range(of: #"^[A-Za-z0-9._-]{1,100}$"#, options: .regularExpression) != nil else {
+            return nil
+        }
+
+        return GitHubRepo(owner: ownerRaw, name: cleanedRepo)
+    }
+}
+
+struct AppGitHubLinkTarget: Identifiable, Equatable, Sendable {
+    var id: URL { appURL }
+    let appURL: URL
+    let appName: String
+    let bundleID: String
+    let currentRepo: GitHubRepo?
+    let isManualLink: Bool
 }
 
 enum AppUpdateStatus: Equatable, Sendable {
@@ -44,6 +127,26 @@ struct AppUpdateResult: Identifiable, Equatable, Sendable {
     let bundleID: String
     let currentVersion: String
     let status: AppUpdateStatus
+    let githubRepo: GitHubRepo?
+    let isManualGitHubRepo: Bool
+
+    init(
+        appURL: URL,
+        appName: String,
+        bundleID: String,
+        currentVersion: String,
+        status: AppUpdateStatus,
+        githubRepo: GitHubRepo? = nil,
+        isManualGitHubRepo: Bool = false
+    ) {
+        self.appURL = appURL
+        self.appName = appName
+        self.bundleID = bundleID
+        self.currentVersion = currentVersion
+        self.status = status
+        self.githubRepo = githubRepo
+        self.isManualGitHubRepo = isManualGitHubRepo
+    }
 
     var isUpdateAvailable: Bool {
         if case .updateAvailable = status { return true }

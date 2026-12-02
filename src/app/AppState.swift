@@ -91,6 +91,7 @@ final class AppState: ObservableObject {
     @Published private(set) var isCheckingAppUpdates = false
     @Published private(set) var hasCheckedAppUpdates = false
     @Published var appHomebrewUpdateConfirmation: AppHomebrewUpdatePlan?
+    @Published var appGitHubLinkTarget: AppGitHubLinkTarget?
     @Published var appUpdateActionError: String?
 
     @Published private(set) var selfUpdateState: SelfUpdateState = .idle
@@ -489,6 +490,59 @@ final class AppState: ObservableObject {
 
     func openUpdateURL(_ url: URL) {
         NSWorkspace.shared.open(url)
+    }
+
+    func requestGitHubLink(for result: AppUpdateResult) {
+        appGitHubLinkTarget = AppGitHubLinkTarget(
+            appURL: result.appURL,
+            appName: result.appName,
+            bundleID: result.bundleID,
+            currentRepo: result.githubRepo,
+            isManualLink: result.isManualGitHubRepo
+        )
+    }
+
+    func saveGitHubLink(_ repo: GitHubRepo?, for target: AppGitHubLinkTarget) async {
+        AppUpdateService.saveCustomGitHubRepo(repo, forBundleID: target.bundleID)
+        if appGitHubLinkTarget?.id == target.id {
+            appGitHubLinkTarget = nil
+        }
+
+        let existingApp = apps.first(where: { $0.url == target.appURL })
+        let targetURL = target.appURL
+        let service = self.appUpdateService
+        let updatedResult = await Task.detached(priority: .userInitiated) { () -> AppUpdateResult? in
+            let resolvedApp: InstalledApplication?
+            if let existingApp {
+                resolvedApp = existingApp
+            } else if let bundle = ApplicationInventory.current.appBundle(at: targetURL) {
+                resolvedApp = InstalledApplication(
+                    url: bundle.url,
+                    name: bundle.name,
+                    bundleID: bundle.bundleID,
+                    version: bundle.version,
+                    size: 0,
+                    identity: bundle.identity,
+                    relatedFiles: [],
+                    sharesSupportFiles: false,
+                    isRunning: false
+                )
+            } else {
+                resolvedApp = nil
+            }
+            guard let resolvedApp else { return nil }
+            return await service.checkUpdate(for: resolvedApp)
+        }.value
+        guard let updatedResult else { return }
+
+        var updatedResults = appUpdateSummary?.results ?? []
+        if let index = updatedResults.firstIndex(where: { $0.appURL == targetURL }) {
+            updatedResults[index] = updatedResult
+        } else {
+            updatedResults.append(updatedResult)
+        }
+        appUpdateSummary = AppUpdateSummary(checkedAt: Date(), results: updatedResults)
+        hasCheckedAppUpdates = true
     }
 
     func requestHomebrewUpdate(for result: AppUpdateResult) {

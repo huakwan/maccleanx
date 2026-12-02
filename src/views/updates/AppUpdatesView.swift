@@ -52,7 +52,8 @@ struct AppUpdatesView: View {
         guard !query.isEmpty else { return items }
         return items.filter {
             $0.appName.localizedStandardContains(query) ||
-                $0.bundleID.localizedStandardContains(query)
+                $0.bundleID.localizedStandardContains(query) ||
+                ($0.githubRepo?.slug.localizedStandardContains(query) ?? false)
         }
     }
 
@@ -64,7 +65,7 @@ struct AppUpdatesView: View {
                     title: state.isScanning ? "Scanning applications…" : "Checking for updates…",
                     message: state.isScanning
                         ? "Finding installed apps in Applications folders."
-                        : "Checking App Store, Sparkle feeds, and Homebrew Cask catalog.",
+                        : "Checking App Store, Sparkle feeds, Homebrew Cask, and GitHub Releases.",
                     theme: theme
                 )
             } else {
@@ -79,6 +80,15 @@ struct AppUpdatesView: View {
                 state.appHomebrewUpdateConfirmation = nil
             } confirm: {
                 Task { await state.confirmHomebrewUpdate(plan) }
+            }
+        }
+        .sheet(item: $state.appGitHubLinkTarget) { target in
+            AppGitHubRepoLinkSheet(target: target, theme: theme) {
+                state.appGitHubLinkTarget = nil
+            } remove: {
+                Task { await state.saveGitHubLink(nil, for: target) }
+            } save: { repo in
+                Task { await state.saveGitHubLink(repo, for: target) }
             }
         }
         .alert(
@@ -222,7 +232,7 @@ struct AppUpdatesView: View {
                         if (filter == .all || filter == .unableToCheck) && !filteredUnableToCheck.isEmpty {
                             sectionBlock(
                                 title: "Unable to Check (\(filteredUnableToCheck.count))",
-                                subtitle: "These apps could not be checked automatically and are grouped here for future handling.",
+                                subtitle: "These apps could not be checked automatically. Link a GitHub repository to track their releases.",
                                 items: filteredUnableToCheck
                             )
                         }
@@ -269,6 +279,14 @@ struct AppUpdatesView: View {
                     if let source = result.source {
                         sourceBadge(source)
                     }
+
+                    if let repo = result.githubRepo {
+                        Text(repo.slug)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(theme.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
 
                 rowSubtitle(result)
@@ -289,7 +307,44 @@ struct AppUpdatesView: View {
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([result.appURL])
             }
+
+            if isGitHubLinkEligible(result) {
+                Button(result.githubRepo == nil ? "Link GitHub Repo…" : "Edit GitHub Repo…") {
+                    state.requestGitHubLink(for: result)
+                }
+            }
+
+            if let repo = result.githubRepo {
+                Button("Open GitHub Releases") {
+                    state.openUpdateURL(repo.releasesPageURL)
+                }
+            }
+
+            if result.isManualGitHubRepo {
+                Button("Remove GitHub Link", role: .destructive) {
+                    let target = AppGitHubLinkTarget(
+                        appURL: result.appURL,
+                        appName: result.appName,
+                        bundleID: result.bundleID,
+                        currentRepo: result.githubRepo,
+                        isManualLink: result.isManualGitHubRepo
+                    )
+                    Task { await state.saveGitHubLink(nil, for: target) }
+                }
+            }
         }
+    }
+
+    private func isGitHubLinkEligible(_ result: AppUpdateResult) -> Bool {
+        let trimmedBundleID = result.bundleID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmedVersion = result.currentVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedBundleID.isEmpty, !trimmedVersion.isEmpty else {
+            return false
+        }
+        if trimmedBundleID.hasPrefix("com.apple.") && trimmedBundleID != "com.apple.iconcomposer" {
+            return false
+        }
+        return true
     }
 
     @ViewBuilder
@@ -356,7 +411,7 @@ struct AppUpdatesView: View {
                             state.openUpdateURL(actionURL)
                         } label: {
                             Label(
-                                source == .sparkle ? "Download" : "Website",
+                                sourceActionLabel(for: source, isSecondary: true),
                                 systemImage: "arrow.up.right.square"
                             )
                         }
@@ -376,7 +431,7 @@ struct AppUpdatesView: View {
                         state.openUpdateURL(actionURL)
                     } label: {
                         Label(
-                            source == .sparkle ? "Download" : "Open Website",
+                            sourceActionLabel(for: source, isSecondary: false),
                             systemImage: "arrow.up.right.square"
                         )
                     }
@@ -402,12 +457,33 @@ struct AppUpdatesView: View {
                 }
 
         case .unableToCheck:
-            Text("Not checked")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(theme.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(.white.opacity(0.08), in: Capsule())
+            if isGitHubLinkEligible(result) {
+                Button {
+                    state.requestGitHubLink(for: result)
+                } label: {
+                    Label(result.isManualGitHubRepo ? "Edit GitHub" : "Link GitHub", systemImage: "link")
+                }
+                .buttonStyle(HeaderPillStyle(fill: 0.14))
+                .font(.system(size: 12, weight: .medium))
+            } else {
+                Text("Not checked")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(theme.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.white.opacity(0.08), in: Capsule())
+            }
+        }
+    }
+
+    private func sourceActionLabel(for source: AppUpdateSource, isSecondary: Bool) -> String {
+        switch source {
+        case .sparkle:
+            return "Download"
+        case .githubRelease:
+            return "Open Release"
+        case .appStore, .homebrewCask:
+            return isSecondary ? "Website" : "Open Website"
         }
     }
 
@@ -482,6 +558,104 @@ private struct AppHomebrewUpdateConfirmationSheet: View {
                 .keyboardShortcut(.cancelAction)
             Button(actionTitle, action: confirm)
                 .buttonStyle(RemovalDialogButtonStyle(theme: theme))
+        }
+    }
+}
+
+private struct AppGitHubRepoLinkSheet: View {
+    let target: AppGitHubLinkTarget
+    let theme: SectionTheme
+    let cancel: () -> Void
+    let remove: () -> Void
+    let save: (GitHubRepo) -> Void
+
+    @LocalState private var input: String
+
+    init(
+        target: AppGitHubLinkTarget,
+        theme: SectionTheme,
+        cancel: @escaping () -> Void,
+        remove: @escaping () -> Void,
+        save: @escaping (GitHubRepo) -> Void
+    ) {
+        self.target = target
+        self.theme = theme
+        self.cancel = cancel
+        self.remove = remove
+        self.save = save
+        _input = LocalState(initialValue: target.currentRepo?.slug ?? "")
+    }
+
+    private var parsedRepo: GitHubRepo? {
+        GitHubRepo.parse(input)
+    }
+
+    var body: some View {
+        RemovalDialog(
+            title: target.currentRepo == nil ? "Link GitHub Repository" : "Edit GitHub Repository",
+            summary: "\(target.appName) · \(target.bundleID)",
+            symbol: "link.badge.plus",
+            symbolColor: theme.accentDeep,
+            theme: theme
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Enter a GitHub repository slug or URL to check for updates from its GitHub Releases.")
+                    .font(.callout)
+                    .foregroundStyle(AppPalette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                RemovalDialogDetails {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Repository")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AppPalette.secondary)
+
+                        let prompt = Text("owner/repo or https://github.com/owner/repo")
+                            .foregroundStyle(AppPalette.secondary.opacity(0.55))
+                        TextField("Repository", text: $input, prompt: prompt)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13, design: .monospaced))
+                            .padding(.horizontal, 10)
+                            .frame(height: 32)
+                            .background(AppPalette.control, in: RoundedRectangle(cornerRadius: 7))
+                            .onSubmit {
+                                if let parsedRepo {
+                                    save(parsedRepo)
+                                }
+                            }
+
+                        if let parsedRepo {
+                            Text(parsedRepo.releasesPageURL.absoluteString)
+                                .font(.caption)
+                                .foregroundStyle(theme.accent)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        } else {
+                            Text("Example: jub0t/concat or https://github.com/jub0t/concat")
+                                .font(.caption)
+                                .foregroundStyle(AppPalette.secondary)
+                        }
+                    }
+                }
+            }
+        } actions: {
+            Button("Cancel", role: .cancel, action: cancel)
+                .buttonStyle(RemovalDialogButtonStyle(prominent: false, theme: theme))
+                .keyboardShortcut(.cancelAction)
+
+            if target.isManualLink {
+                Button("Remove Link", role: .destructive, action: remove)
+                    .buttonStyle(RemovalDialogButtonStyle(prominent: false, theme: theme))
+            }
+
+            Button("Save & Check") {
+                if let parsedRepo {
+                    save(parsedRepo)
+                }
+            }
+            .buttonStyle(RemovalDialogButtonStyle(theme: theme))
+            .disabled(parsedRepo == nil)
+            .opacity(parsedRepo == nil ? 0.5 : 1)
         }
     }
 }
