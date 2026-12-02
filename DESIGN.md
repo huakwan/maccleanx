@@ -181,6 +181,7 @@ MacZestKit relies on the system **SF Pro** font stack with tabular numerals for 
 ### Shared Row Controls (`FinderRevealButton` in `MainSplitView.swift`)
 
 - **Finder Reveal Button**: `26 × 24 pt` `folder` icon button (`11 pt medium`) using `FinderRevealButtonStyle` (`.white.opacity(0.08)` resting, `0.14` hover, `0.22` pressed, `1 pt` `AppPalette.border` stroke, `cornerRadius: 6`) instead of macOS `.bordered` so its appearance stays consistent across focused and unfocused windows. Used on trailing item rows in System Junk, Orphaned Files, and Dev Environments.
+- **Toggle Pill Button**: Boolean toggle buttons in toolbars and detail filter bars (such as `"Prune All"` in `HomebrewView.swift` and `"Show in use"` in `SystemJunkView.swift`) must use a `Button` with `Label("<Title>", systemImage: isOn ? "checkmark.circle.fill" : "circle")`, `.buttonStyle(HeaderPillStyle(fill: isOn ? 0.26 : 0.08))`, and `.accessibilityAddTraits(isOn ? [.isSelected] : [])` instead of native macOS `.switch` toggles.
 
 ### Dialogs, Alerts & Dev Status (`RemovalViews.swift`, `SystemJunkView.swift`, `MacZestKitApp.swift`)
 

@@ -661,6 +661,19 @@ final class AppState: ObservableObject {
         junkCategories[categoryIndex].items[itemIndex].isSelected = selected
     }
 
+    func setJunkItemsSelected(_ itemURLs: Set<URL>, in categoryID: JunkCategoryID, selected: Bool) {
+        guard !isJunkBusy,
+              !itemURLs.isEmpty,
+              let categoryIndex = junkCategories.firstIndex(where: { $0.id == categoryID }) else {
+            return
+        }
+        for itemIndex in junkCategories[categoryIndex].items.indices {
+            let item = junkCategories[categoryIndex].items[itemIndex]
+            guard itemURLs.contains(item.url) else { continue }
+            junkCategories[categoryIndex].items[itemIndex].isSelected = selected && !item.isInUse
+        }
+    }
+
     func requestCleanSystemJunk() {
         guard !isJunkBusy, !isEmptyingTrash, !isRemoving, !isRemovingOrphans, !isRemovingLargeOldFiles, !isSlimmingApps else { return }
         let plan = junkCleanPlan
@@ -731,6 +744,13 @@ final class AppState: ObservableObject {
             return
         }
         orphanedFiles[index].isSelected = selected
+    }
+
+    func setOrphansSelected(_ itemURLs: Set<URL>, selected: Bool) {
+        guard !isOrphanBusy, !itemURLs.isEmpty else { return }
+        for index in orphanedFiles.indices where itemURLs.contains(orphanedFiles[index].url) {
+            orphanedFiles[index].isSelected = selected
+        }
     }
 
     func deselectOrphans(confidence: OrphanedConfidence) {
@@ -1712,12 +1732,21 @@ final class AppState: ObservableObject {
         }
     }
 
+    private static let genericRuntimeExecutables: Set<String> = [
+        "electron", "python", "python3", "node", "java", "ruby", "bash", "zsh", "sh", "perl", "php"
+    ]
+
     private func currentRunningIdentifiers() -> Set<String> {
         Set(
             NSWorkspace.shared.runningApplications
                 .filter { !$0.isTerminated }
                 .flatMap { app -> [String] in
-                    [app.bundleIdentifier, app.localizedName]
+                    let bundleName = app.bundleURL?.deletingPathExtension().lastPathComponent
+                    let rawExecutable = app.executableURL?.lastPathComponent
+                    let executableName = rawExecutable.flatMap { name in
+                        Self.genericRuntimeExecutables.contains(name.lowercased()) ? nil : name
+                    }
+                    return [app.bundleIdentifier, app.localizedName, bundleName, executableName]
                         .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                         .filter { !$0.isEmpty }
                 }

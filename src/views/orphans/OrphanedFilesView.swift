@@ -335,7 +335,10 @@ struct OrphanedFilesView: View {
     }
 
     private var reviewBanner: some View {
-        HStack(spacing: 8) {
+        let items = visibleFiles
+        let allVisibleSelected = !items.isEmpty && items.allSatisfy(\.isSelected)
+
+        return HStack(spacing: 8) {
             Image(systemName: "info.circle.fill")
                 .foregroundStyle(theme.accent)
                 .accessibilityHidden(true)
@@ -343,6 +346,13 @@ struct OrphanedFilesView: View {
                 .font(.caption)
                 .foregroundStyle(theme.secondary)
             Spacer()
+            if !items.isEmpty {
+                Button(allVisibleSelected ? "Unselect all" : "Select all") {
+                    state.setOrphansSelected(Set(items.map(\.url)), selected: !allVisibleSelected)
+                }
+                .buttonStyle(HeaderPillStyle(fill: 0.12))
+                .font(.caption.weight(.medium))
+            }
             if needsReviewCount > 0 {
                 Button(showNeedsReview ? "Hide unverified (\(needsReviewCount))" : "Show \(needsReviewCount) needing review") {
                     showNeedsReview.toggle()

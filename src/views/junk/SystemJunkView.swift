@@ -4,8 +4,16 @@ import SwiftUI
 private typealias LocalState<Value> = SwiftUI.State<Value>
 
 struct SystemJunkView: View {
+    private enum CacheTagFilter: String, CaseIterable {
+        case all = "All"
+        case userCache = "User Cache"
+        case appCache = "App Cache"
+    }
+
     @ObservedObject var state: AppState
     @LocalState private var itemSearch = ""
+    @LocalState private var cacheTagFilter: CacheTagFilter = .all
+    @LocalState private var showInUse = true
     private let theme = SectionTheme.systemJunk
 
     var body: some View {
@@ -40,6 +48,7 @@ struct SystemJunkView: View {
         .padding(.bottom, 22)
         .onChange(of: state.focusedJunkCategoryID) { _, _ in
             itemSearch = ""
+            cacheTagFilter = .all
         }
         .sheet(item: $state.junkCleanConfirmation) { plan in
             JunkCleanConfirmationSheet(plan: plan) {
@@ -244,18 +253,35 @@ struct SystemJunkView: View {
                         Text(category.id.title)
                             .fontWeight(.medium)
                             .lineLimit(1)
-                        Text(category.items.isEmpty
-                             ? "Nothing to clean"
-                             : "\(category.items.count) \(category.items.count == 1 ? "item" : "items")")
-                            .font(.caption)
-                            .foregroundStyle(theme.secondary)
+                        if category.items.isEmpty && category.isIncomplete {
+                            Text("Incomplete scan")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        } else if category.isIncomplete {
+                            Text("\(category.items.count) \(category.items.count == 1 ? "item" : "items") · Partial")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        } else {
+                            Text(category.items.isEmpty
+                                 ? "Nothing to clean"
+                                 : "\(category.items.count) \(category.items.count == 1 ? "item" : "items")")
+                                .font(.caption)
+                                .foregroundStyle(theme.secondary)
+                        }
                     }
 
                     Spacer(minLength: 4)
 
-                    Text(category.items.isEmpty ? "—" : formattedSize(category.totalSize))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(theme.secondary)
+                    if category.items.isEmpty && category.isIncomplete {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("Incomplete scan")
+                    } else {
+                        Text(category.items.isEmpty ? "—" : formattedSize(category.totalSize))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(theme.secondary)
+                    }
                 }
                 .frame(minHeight: 52)
                 .padding(.trailing, 12)
@@ -273,10 +299,26 @@ struct SystemJunkView: View {
     private var categoryDetails: some View {
         let category = state.focusedJunkCategory
         let query = itemSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visibleItems = category.filteredItems(matching: query)
-        let summarySuffix = query.isEmpty
-            ? ""
-            : " · Showing \(visibleItems.count) of \(category.items.count)"
+        let inUseCount = category.items.filter(\.isInUse).count
+        let visibleItems = category.filteredItems(matching: query).filter { item in
+            if category.id == .userCaches, cacheTagFilter != .all, item.tag != cacheTagFilter.rawValue {
+                return false
+            }
+            if !showInUse, item.isInUse {
+                return false
+            }
+            return true
+        }
+        let isFiltered = !query.isEmpty ||
+            (category.id == .userCaches && cacheTagFilter != .all) ||
+            (!showInUse && inUseCount > 0)
+        let summarySuffix = isFiltered
+            ? " · Showing \(visibleItems.count) of \(category.items.count)"
+            : ""
+        let visibleSelectableItems = visibleItems.filter { !$0.isInUse }
+        let hasVisibleSelected = visibleItems.contains(where: \.isSelected)
+        let allVisibleSelectableSelected = !visibleSelectableItems.isEmpty && visibleSelectableItems.allSatisfy(\.isSelected)
+        let shouldUnselect = allVisibleSelectableSelected || (visibleSelectableItems.isEmpty && hasVisibleSelected)
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
@@ -302,19 +344,77 @@ struct SystemJunkView: View {
                 }
             }
 
-            Text("\(formattedSize(category.selectedSize)) of \(formattedSize(category.totalSize)) selected\(summarySuffix)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(theme.secondary)
+            HStack(spacing: 10) {
+                Text("\(formattedSize(category.selectedSize)) of \(formattedSize(category.totalSize)) selected\(summarySuffix)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(theme.secondary)
 
-            if category.hasInUseItems {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Spacer(minLength: 8)
+
+                if !visibleItems.isEmpty {
+                    Button(shouldUnselect ? "Unselect all" : "Select all") {
+                        state.setJunkItemsSelected(
+                            Set(visibleItems.map(\.url)),
+                            in: category.id,
+                            selected: !shouldUnselect
+                        )
+                    }
+                    .buttonStyle(HeaderPillStyle(fill: 0.12))
+                    .font(.caption.weight(.medium))
+                    .disabled(!shouldUnselect && visibleSelectableItems.isEmpty)
+                }
+            }
+
+            if (category.id == .userCaches && !category.items.isEmpty) || inUseCount > 0 {
+                HStack(spacing: 8) {
+                    if category.id == .userCaches && !category.items.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(CacheTagFilter.allCases, id: \.self) { filter in
+                                Button(filter.rawValue) {
+                                    cacheTagFilter = filter
+                                }
+                                .buttonStyle(HeaderPillStyle(fill: cacheTagFilter == filter ? 0.24 : 0.10))
+                                .font(.caption.weight(.medium))
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    if inUseCount > 0 {
+                        Button {
+                            showInUse.toggle()
+                        } label: {
+                            Label(
+                                "Show in use (\(inUseCount))",
+                                systemImage: showInUse ? "checkmark.circle.fill" : "circle"
+                            )
+                        }
+                        .buttonStyle(HeaderPillStyle(fill: showInUse ? 0.26 : 0.08))
+                        .font(.caption.weight(.medium))
+                        .accessibilityAddTraits(showInUse ? [.isSelected] : [])
+                    }
+                }
+            }
+
+            if category.isIncomplete {
+                HStack(alignment: .center, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                         .accessibilityHidden(true)
-                    Text("Items marked \"In use\" belong to apps that are open now and are left unticked. Quit the app first to clean them safely.")
+                    Text("Skipped \(category.unreadableCount) unreadable \(category.unreadableCount == 1 ? "location" : "locations"). Grant Full Disk Access in System Settings and scan again.")
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Open Full Disk Access…") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(HeaderPillStyle(fill: 0.18))
+                    .font(.caption.weight(.medium))
+                    .fixedSize()
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -323,7 +423,14 @@ struct SystemJunkView: View {
 
             Divider().overlay(AppPalette.border)
 
-            if category.items.isEmpty {
+            if category.items.isEmpty && category.isIncomplete {
+                ContentUnavailableView(
+                    "Scan Incomplete",
+                    systemImage: "exclamationmark.triangle",
+                    description: Text("Couldn't read this location. Grant Full Disk Access in System Settings and scan again.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if category.items.isEmpty {
                 ContentUnavailableView(
                     "All Clean Here",
                     systemImage: "checkmark.circle",
@@ -334,7 +441,7 @@ struct SystemJunkView: View {
                 ContentUnavailableView(
                     "No Matches",
                     systemImage: "magnifyingglass",
-                    description: Text("Try a different file name or folder path.")
+                    description: Text("Try adjusting your search or filter options.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -403,6 +510,18 @@ struct SystemJunkView: View {
                     .truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let tag = item.tag {
+                let tagColor = tag == "App Cache"
+                    ? Color(red: 0.35, green: 0.78, blue: 0.98)
+                    : Color(red: 0.42, green: 0.88, blue: 0.68)
+                Text(tag)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(tagColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(tagColor.opacity(0.16), in: Capsule())
+            }
 
             if item.isInUse {
                 Text("In use")
@@ -481,6 +600,18 @@ private struct JunkCleanConfirmationSheet: View {
                 }
             }
 
+            if plan.inUseItemCount > 0 {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityHidden(true)
+                    Text("Includes \(plan.inUseItemCount) \(plan.inUseItemCount == 1 ? "item" : "items") currently in use by open apps. Quit those apps first to avoid glitches or skipped files.")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             RemovalDialogDetails {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(plan.items) { item in
@@ -518,6 +649,7 @@ private extension JunkCategoryID {
         case .developerCaches: Color(red: 0.54, green: 0.36, blue: 0.90)
         case .mlModelCaches: Color(red: 0.85, green: 0.42, blue: 0.17)
         case .mailAttachments: Color(red: 0.17, green: 0.61, blue: 0.77)
+        case .temporaryFiles: Color(red: 0.68, green: 0.52, blue: 0.24)
         case .trash: Color(red: 0.88, green: 0.31, blue: 0.37)
         }
     }

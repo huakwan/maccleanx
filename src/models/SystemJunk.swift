@@ -7,31 +7,34 @@ enum JunkCategoryID: String, CaseIterable, Identifiable, Hashable, Sendable {
     case mlModelCaches
     case xcodeJunk
     case mailAttachments
+    case temporaryFiles
     case trash
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .userCaches: "User Cache Files"
+        case .userCaches: "Cache Files"
         case .logs: "User Log Files"
         case .developerCaches: "Developer Caches"
         case .mlModelCaches: "ML Model Caches"
         case .xcodeJunk: "Xcode Junk"
         case .mailAttachments: "Mail Attachments"
+        case .temporaryFiles: "Temporary Files"
         case .trash: "Trash"
         }
     }
 
     var detail: String {
         switch self {
-        case .userCaches: "Temporary files apps rebuild on their own"
-        case .logs: "Activity and crash logs"
-        case .developerCaches: "npm and Gradle download caches"
-        case .mlModelCaches: "Hugging Face & PyTorch downloads — re-downloaded when needed"
-        case .xcodeJunk: "DerivedData, old device support, simulator caches"
-        case .mailAttachments: "Attachments Mail saved on this Mac"
-        case .trash: "Everything in your Trash"
+        case .userCaches: "User, sandboxed, and Electron/Chromium caches rebuilt automatically"
+        case .logs: "App activity and crash logs"
+        case .developerCaches: "npm, pnpm, Yarn, Bun, uv, Cargo, and Gradle caches"
+        case .mlModelCaches: "Hugging Face and PyTorch models — re-downloaded when needed"
+        case .xcodeJunk: "DerivedData, DeviceSupport, Previews, and simulator caches"
+        case .mailAttachments: "Downloaded Mail attachments saved locally"
+        case .temporaryFiles: "System temp files and caches untouched for 7+ days"
+        case .trash: "Items currently in your Trash"
         }
     }
 
@@ -43,6 +46,7 @@ enum JunkCategoryID: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .mlModelCaches: "brain"
         case .xcodeJunk: "hammer"
         case .mailAttachments: "envelope"
+        case .temporaryFiles: "clock.arrow.circlepath"
         case .trash: "trash"
         }
     }
@@ -51,23 +55,38 @@ enum JunkCategoryID: String, CaseIterable, Identifiable, Hashable, Sendable {
         switch self {
         case .userCaches: ["Library/Caches"]
         case .logs: ["Library/Logs"]
-        case .developerCaches: [".npm/_cacache", ".gradle/caches"]
+        case .developerCaches: [
+            ".npm/_cacache",
+            "Library/pnpm/store",
+            ".pnpm-store",
+            ".cache/uv",
+            ".bun/install/cache",
+            ".cargo/registry/cache",
+            ".yarn/berry/cache",
+            ".gradle/caches",
+            ".gradle/wrapper/dists"
+        ]
         case .mlModelCaches: [".cache/huggingface", ".cache/torch"]
         case .xcodeJunk: [
             "Library/Developer/Xcode/DerivedData",
             "Library/Developer/Xcode/iOS DeviceSupport",
+            "Library/Developer/Xcode/watchOS DeviceSupport",
+            "Library/Developer/Xcode/tvOS DeviceSupport",
+            "Library/Developer/Xcode/visionOS DeviceSupport",
+            "Library/Developer/Xcode/UserData/Previews",
             "Library/Developer/CoreSimulator/Caches"
         ]
         case .mailAttachments: ["Library/Containers/com.apple.mail/Data/Library/Mail Downloads"]
+        case .temporaryFiles: []
         case .trash: [".Trash"]
         }
     }
 
     var defaultSelected: Bool {
         switch self {
-        case .userCaches, .logs, .developerCaches, .xcodeJunk, .trash:
+        case .userCaches, .logs, .xcodeJunk, .trash:
             true
-        case .mlModelCaches, .mailAttachments:
+        case .developerCaches, .mlModelCaches, .mailAttachments, .temporaryFiles:
             false
         }
     }
@@ -86,6 +105,7 @@ struct JunkItem: Identifiable, Hashable, Sendable {
     let identity: FileIdentity
     let isInUse: Bool
     var isSelected: Bool
+    var tag: String? = nil
 
     var id: URL { url }
 }
@@ -93,6 +113,11 @@ struct JunkItem: Identifiable, Hashable, Sendable {
 struct JunkCategory: Identifiable, Hashable, Sendable {
     let id: JunkCategoryID
     var items: [JunkItem]
+    var unreadableCount: Int = 0
+
+    var isIncomplete: Bool {
+        unreadableCount > 0
+    }
 
     var totalSize: Int64 {
         items.reduce(0) { $0 + $1.size }
@@ -126,7 +151,8 @@ struct JunkCategory: Identifiable, Hashable, Sendable {
         guard !trimmed.isEmpty else { return items }
         return items.filter {
             $0.name.localizedStandardContains(trimmed) ||
-                $0.url.displayPath.localizedStandardContains(trimmed)
+                $0.url.displayPath.localizedStandardContains(trimmed) ||
+                ($0.tag?.localizedStandardContains(trimmed) == true)
         }
     }
 }
@@ -142,6 +168,10 @@ struct JunkCleanPlan: Identifiable, Sendable {
 
     var itemCount: Int {
         items.count
+    }
+
+    var inUseItemCount: Int {
+        items.filter(\.isInUse).count
     }
 }
 
