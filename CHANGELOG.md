@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.0](https://github.com/huakwan/maczestkit/compare/v1.2.0...v1.3.0) (2026-12-02)
+
+### Features
+
+* system-junk expand safe cache scopes and bulk select ([78d7e0f](https://github.com/huakwan/maczestkit/commit/78d7e0f6a198b791fabe4179e4ba9ffc199df076))
+
+### Bug Fixes
+
+* app-updates prefer brew cask and skip sparkle channels ([de34896](https://github.com/huakwan/maczestkit/commit/de348969e6872d703d4ac2d60392b5fe6f30492d))
+
 ## [1.2.0](https://github.com/huakwan/maczestkit/compare/v1.1.1...v1.2.0) (2026-12-02)
 
 ### Features
