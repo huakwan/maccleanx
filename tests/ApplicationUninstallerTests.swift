@@ -788,6 +788,7 @@ struct ApplicationUninstallerTests {
 
         let trashFile = primaryTrash.appendingPathComponent("note.txt")
         try Data(repeating: 1, count: 4_096).write(to: trashFile)
+        try Data(repeating: 7, count: 4_096).write(to: primaryTrash.appendingPathComponent(".DS_Store"))
         let nestedDir = externalTrash.appendingPathComponent("Folder", isDirectory: true)
         try FileManager.default.createDirectory(at: nestedDir, withIntermediateDirectories: true)
         try Data(repeating: 2, count: 4_096).write(to: nestedDir.appendingPathComponent("item.dat"))
@@ -827,6 +828,8 @@ struct ApplicationUninstallerTests {
         try FileManager.default.createDirectory(at: volumes, withIntermediateDirectories: true)
         try Data([1, 2, 3, 4]).write(to: outsideTarget)
 
+        let dsStore = primaryTrash.appendingPathComponent(".DS_Store")
+        try Data(repeating: 5, count: 4_096).write(to: dsStore)
         try Data(repeating: 3, count: 4_096).write(to: primaryTrash.appendingPathComponent("trash-file.bin"))
         let nested = primaryTrash.appendingPathComponent("NestedDir", isDirectory: true)
         try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
@@ -848,7 +851,10 @@ struct ApplicationUninstallerTests {
         expectEqual(result.failedCount, 0)
         expect(result.freedBytes > 0)
         expect(FileManager.default.fileExists(atPath: outsideTarget.path))
-        expectEqual(service.trashStatus(), .available(bytes: 0, itemCount: 0))
+        expect(FileManager.default.fileExists(atPath: dsStore.path))
+        let postEmptyStatus = service.trashStatus()
+        expectEqual(postEmptyStatus, .available(bytes: 0, itemCount: 0))
+        expect(!postEmptyStatus.hasItems)
 
         // Verify unlockItem is invoked on non-symlink removal failure and failures are counted,
         // while symlinks are never passed to unlockItem.

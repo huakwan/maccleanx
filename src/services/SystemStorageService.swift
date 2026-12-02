@@ -105,13 +105,14 @@ struct SystemStorageService: Sendable {
         var totalBytes: Int64 = 0
         var totalItems = 0
         for directory in directories {
-            guard let items = try? FileManager.default.contentsOfDirectory(
+            guard let rawItems = try? FileManager.default.contentsOfDirectory(
                 at: directory,
                 includingPropertiesForKeys: nil,
                 options: []
             ) else {
                 continue
             }
+            let items = rawItems.filter { !Self.isIgnoredTrashEntry($0) }
             totalItems += items.count
             for item in items {
                 totalBytes += item.allocatedDiskSize()
@@ -132,7 +133,7 @@ struct SystemStorageService: Sendable {
             ) else {
                 continue
             }
-            for item in items {
+            for item in items where !Self.isIgnoredTrashEntry(item) {
                 let itemSize = item.allocatedDiskSize()
                 let wasSymlink = isSymbolicLink(item)
                 do {
@@ -153,6 +154,10 @@ struct SystemStorageService: Sendable {
         }
 
         return EmptyTrashResult(freedBytes: freedBytes, failedCount: failedCount)
+    }
+
+    private static func isIgnoredTrashEntry(_ url: URL) -> Bool {
+        url.lastPathComponent == ".DS_Store"
     }
 
     private func isSymbolicLink(_ url: URL) -> Bool {
