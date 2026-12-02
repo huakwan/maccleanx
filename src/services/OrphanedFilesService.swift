@@ -1,7 +1,27 @@
+import AppKit
 import Darwin
 import Foundation
 
 struct OrphanedFilesService: Sendable {
+    private struct ScanFailure: Error {
+        let message: String
+    }
+
+    private struct InstalledInventory {
+        var appCount: Int = 0
+        var substringIdentifiers: Set<String> = []
+        var exactNames: Set<String> = []
+
+        mutating func insert(_ rawValue: String, allowSubstring: Bool = true) {
+            let formatted = OrphanedFilesService.pearFormat(rawValue)
+            guard formatted.count >= 2 else { return }
+            exactNames.insert(formatted)
+            if allowSubstring, formatted.count >= 5 {
+                substringIdentifiers.insert(formatted)
+            }
+        }
+    }
+
     var homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     var applicationFolders: [URL] = [
         URL(fileURLWithPath: "/Applications", isDirectory: true),
@@ -9,15 +29,29 @@ struct OrphanedFilesService: Sendable {
         URL(fileURLWithPath: "/System/Applications", isDirectory: true),
         URL(fileURLWithPath: "/System/Library/CoreServices", isDirectory: true)
     ]
-    var unlockItem: @Sendable (URL) -> Void = { url in
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/chflags")
-        process.arguments = ["-R", "nouchg", url.path]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try? process.run()
-        process.waitUntilExit()
+    var cliBinaryFolders: [URL] = [
+        URL(fileURLWithPath: "/opt/homebrew/bin", isDirectory: true),
+        URL(fileURLWithPath: "/usr/local/bin", isDirectory: true),
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin", isDirectory: true),
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cargo/bin", isDirectory: true),
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("go/bin", isDirectory: true),
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".go/bin", isDirectory: true)
+    ]
+    var homebrewPackageFolders: [URL] = [
+        URL(fileURLWithPath: "/opt/homebrew/Cellar", isDirectory: true),
+        URL(fileURLWithPath: "/opt/homebrew/Caskroom", isDirectory: true),
+        URL(fileURLWithPath: "/usr/local/Cellar", isDirectory: true),
+        URL(fileURLWithPath: "/usr/local/Caskroom", isDirectory: true)
+    ]
+    var systemServiceFolders: [URL] = [
+        URL(fileURLWithPath: "/System/Library/LaunchAgents", isDirectory: true),
+        URL(fileURLWithPath: "/System/Library/LaunchDaemons", isDirectory: true),
+        URL(fileURLWithPath: "/usr/libexec", isDirectory: true)
+    ]
+    var isBundleRegistered: @Sendable (String) -> Bool = { bundleID in
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil
     }
+    var minimumInstalledAppCount: Int = 1
     var moveToTrash: @Sendable (URL) throws -> Void = { url in
         try FileManager.default.trashItem(at: url, resultingItemURL: nil)
     }
@@ -34,10 +68,7 @@ struct OrphanedFilesService: Sendable {
         ),
         ("Library/Containers", "Containers"),
         ("Library/HTTPStorages", "HTTP Storages"),
-        ("Library/Internet Plug-Ins", "Internet Plug-Ins"),
-        ("Library/LaunchAgents", "Launch Agents"),
         ("Library/Preferences", "Preferences"),
-        ("Library/PreferencePanes", "Preference Panes"),
         ("Library/Preferences/ByHost", "Preferences ByHost"),
         ("Library/Saved Application State", "Saved State"),
         ("Library/WebKit", "WebKit")
@@ -69,7 +100,36 @@ struct OrphanedFilesService: Sendable {
         "privatecloudcomputed", "tipsd", "controlcenter", "contactsd", "staticcheck",
         "index", "segment", "sparkle", "summaryevents", "launchdarkly", "identityservicesd",
         "embeddedbinaryvalidationutility", "aaprofilepicture", "minilauncher", "jna",
-        "automator", "locationaccessstored", "spotlight", "cef", "daemonnameoridentifierhere"
+        "automator", "locationaccessstored", "spotlight", "cef", "daemonnameoridentifierhere",
+        "cups"
+    ]
+
+    private static let knownFileSuffixes = [".plist", ".savedState", ".binarycookies", ".sfl2", ".sfl3", ".sfl4"]
+
+    private static let commonReverseDNSTLDs: Set<String> = [
+        "com", "org", "net", "io", "app", "dev", "co", "me", "us", "uk", "de", "jp",
+        "fr", "ch", "nl", "eu", "ai", "so", "to", "sh", "gg", "fm", "tv", "cc", "it",
+        "kr", "cn", "au", "ca", "ru", "se", "no", "fi", "es", "pl", "cz", "at", "be",
+        "dk", "nz", "sg", "th", "tw", "hk", "in", "br", "mx"
+    ]
+
+    private static let nestedBundleExtensions: Set<String> = ["app", "appex", "xpc", "systemextension"]
+
+    private static let nestedBundleSubdirectories = [
+        "PlugIns",
+        "Library/LoginItems",
+        "XPCServices",
+        "Library/LaunchServices",
+        "Helpers",
+        "Library/SystemExtensions",
+        "Frameworks"
+    ]
+
+    private static let bundleInfoKeys = [
+        "CFBundleIdentifier",
+        "CFBundleDisplayName",
+        "CFBundleName",
+        "CFBundleExecutable"
     ]
 
     static func pearFormat(_ value: String) -> String {
@@ -88,6 +148,44 @@ struct OrphanedFilesService: Sendable {
             (scalar.value >= 48 && scalar.value <= 57) ||
                 (scalar.value >= 97 && scalar.value <= 102)
         }
+    }
+
+    static func strippingKnownSuffix(_ filename: String) -> String {
+        let lowercased = filename.lowercased()
+        for suffix in knownFileSuffixes where lowercased.hasSuffix(suffix.lowercased()) {
+            return String(filename.dropLast(suffix.count))
+        }
+        return filename
+    }
+
+    static func extractedBundleIdentifier(from filename: String) -> String? {
+        let stem = strippingKnownSuffix(filename)
+        var segments = stem.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        if segments.count >= 2,
+           let trailing = segments.last,
+           trailing.count == 36,
+           trailing.contains("-"),
+           UUID(uuidString: trailing) != nil {
+            segments.removeLast()
+        }
+
+        let isValidSegment: (String) -> Bool = { segment in
+            !segment.isEmpty && segment.unicodeScalars.allSatisfy { scalar in
+                (scalar.value >= 48 && scalar.value <= 57) ||
+                    (scalar.value >= 65 && scalar.value <= 90) ||
+                    (scalar.value >= 97 && scalar.value <= 122) ||
+                    scalar.value == 95 || scalar.value == 45
+            }
+        }
+        guard segments.allSatisfy(isValidSegment) else { return nil }
+
+        if segments.count >= 3 {
+            return segments.joined(separator: ".")
+        }
+        if segments.count == 2, commonReverseDNSTLDs.contains(segments[0].lowercased()) {
+            return segments.joined(separator: ".")
+        }
+        return nil
     }
 
     static func isSkipped(_ url: URL) -> Bool {
@@ -109,30 +207,18 @@ struct OrphanedFilesService: Sendable {
             return false
         }
 
-        let itemPath = url.standardized.path
-        let parentPath = url.deletingLastPathComponent().standardized.path
-        let caseInsensitive = !homeDirectory.volumeSupportsCaseSensitiveNames
-
-        let rootPaths = Self.roots.map {
-            homeDirectory.appendingPathComponent($0.relativePath, isDirectory: true).standardized.path
-        }
-        let isRootItself = rootPaths.contains { rootPath in
-            caseInsensitive ? rootPath.caseInsensitiveCompare(itemPath) == .orderedSame : rootPath == itemPath
-        }
-        if isRootItself {
-            return false
-        }
-
-        return rootPaths.contains { rootPath in
-            let isDirectChild = caseInsensitive
-                ? parentPath.caseInsensitiveCompare(rootPath) == .orderedSame
-                : parentPath == rootPath
-            return isDirectChild && !Self.isSkipped(url)
-        }
+        return matchingRelativeRoot(for: url) != nil && !Self.isSkipped(url)
     }
 
-    func scan(runningIdentifiers: Set<String>) -> [OrphanedFile] {
-        let installedIdentifiers = installedAppIdentifiers(runningIdentifiers: runningIdentifiers)
+    func scan(runningIdentifiers: Set<String>) -> OrphanedScanOutcome {
+        let inventory: InstalledInventory
+        switch collectInstalledInventory(runningIdentifiers: runningIdentifiers) {
+        case .success(let collected):
+            inventory = collected
+        case .failure(let failure):
+            return .failed(failure.message)
+        }
+
         var items: [OrphanedFile] = []
         var seenPaths: Set<String> = []
 
@@ -155,10 +241,10 @@ struct OrphanedFilesService: Sendable {
                 guard name != ".DS_Store",
                       isEligible(child),
                       let identity = FileIdentity(child),
-                      !isRelatedOrExcluded(
+                      let confidence = classifyOrphan(
                           child,
                           relativeRoot: root.relativePath,
-                          installedIdentifiers: installedIdentifiers
+                          inventory: inventory
                       ) else {
                     continue
                 }
@@ -172,13 +258,17 @@ struct OrphanedFilesService: Sendable {
                         name: name,
                         location: root.label,
                         size: size,
-                        identity: identity
+                        identity: identity,
+                        confidence: confidence
                     )
                 )
             }
         }
 
         items.sort { first, second in
+            if first.confidence != second.confidence {
+                return first.confidence < second.confidence
+            }
             if first.size != second.size {
                 return first.size > second.size
             }
@@ -186,10 +276,24 @@ struct OrphanedFilesService: Sendable {
             return order == .orderedSame ? first.url.path < second.url.path : order == .orderedAscending
         }
 
-        return items
+        return .completed(items)
     }
 
-    func remove(_ plan: OrphanedRemovalPlan) -> OrphanedRemovalReport {
+    func remove(_ plan: OrphanedRemovalPlan, runningIdentifiers: Set<String> = []) -> OrphanedRemovalReport {
+        let inventory: InstalledInventory
+        switch collectInstalledInventory(runningIdentifiers: runningIdentifiers) {
+        case .success(let collected):
+            inventory = collected
+        case .failure(let failure):
+            return OrphanedRemovalReport(
+                movedCount: 0,
+                freedBytes: 0,
+                failedCount: plan.items.count,
+                failures: plan.items.map { "\($0.url.displayPath): \(failure.message)" },
+                hasPermissionError: false
+            )
+        }
+
         var movedCount = 0
         var freedBytes: Int64 = 0
         var failedCount = 0
@@ -204,30 +308,33 @@ struct OrphanedFilesService: Sendable {
                 continue
             }
 
-            var lastError: Error?
-            do {
-                try moveToTrash(item.url)
-            } catch {
-                unlockItem(item.url)
-                do {
-                    try moveToTrash(item.url)
-                } catch {
-                    lastError = error
-                }
+            guard let relativeRoot = matchingRelativeRoot(for: item.url),
+                  classifyOrphan(item.url, relativeRoot: relativeRoot, inventory: inventory) != nil else {
+                failedCount += 1
+                failures.append("\(item.url.displayPath): skipped because it now belongs to an installed or running app.")
+                continue
             }
 
-            if let error = lastError {
-                failedCount += 1
-                failures.append("\(item.url.displayPath): \(error.localizedDescription)")
-                if isPermissionDenied(error) {
-                    hasPermissionError = true
+            do {
+                try moveToTrash(item.url)
+                if item.url.lstatExists {
+                    failedCount += 1
+                    failures.append("\(item.url.displayPath): the item could not be moved to Trash.")
+                } else {
+                    movedCount += 1
+                    freedBytes += item.size
                 }
-            } else if item.url.lstatExists {
+            } catch {
                 failedCount += 1
-                failures.append("\(item.url.displayPath): the item could not be moved to Trash.")
-            } else {
-                movedCount += 1
-                freedBytes += item.size
+                let isLocked = (try? item.url.resourceValues(forKeys: [.isUserImmutableKey]).isUserImmutable) == true
+                if isLocked {
+                    failures.append("\(item.url.displayPath): item is locked. Unlock it in Finder before moving to Trash.")
+                } else {
+                    failures.append("\(item.url.displayPath): \(error.localizedDescription)")
+                    if isPermissionDenied(error) {
+                        hasPermissionError = true
+                    }
+                }
             }
         }
 
@@ -238,6 +345,30 @@ struct OrphanedFilesService: Sendable {
             failures: failures,
             hasPermissionError: hasPermissionError
         )
+    }
+
+    private func matchingRelativeRoot(for url: URL) -> String? {
+        let itemPath = url.standardized.path
+        let parentPath = url.deletingLastPathComponent().standardized.path
+        let caseInsensitive = !homeDirectory.volumeSupportsCaseSensitiveNames
+
+        let rootEntries = Self.roots.map { root in
+            (
+                relativePath: root.relativePath,
+                path: homeDirectory.appendingPathComponent(root.relativePath, isDirectory: true).standardized.path
+            )
+        }
+
+        let isRootItself = rootEntries.contains { entry in
+            caseInsensitive ? entry.path.caseInsensitiveCompare(itemPath) == .orderedSame : entry.path == itemPath
+        }
+        guard !isRootItself else { return nil }
+
+        return rootEntries.first { entry in
+            caseInsensitive
+                ? parentPath.caseInsensitiveCompare(entry.path) == .orderedSame
+                : parentPath == entry.path
+        }?.relativePath
     }
 
     private func isPermissionDenied(_ error: Error) -> Bool {
@@ -258,18 +389,34 @@ struct OrphanedFilesService: Sendable {
         return false
     }
 
-    private func installedAppIdentifiers(runningIdentifiers: Set<String>) -> Set<String> {
-        var identifiers: Set<String> = []
+    private func collectInstalledInventory(runningIdentifiers: Set<String>) -> Result<InstalledInventory, ScanFailure> {
+        var inventory = InstalledInventory()
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .isVolumeKey]
 
-        for folder in applicationFolders where folder.hasUnredirectedPath {
+        for folder in applicationFolders {
+            guard folder.lstatExists else { continue }
+            guard folder.hasUnredirectedPath else {
+                return .failure(ScanFailure(
+                    message: "Could not read installed applications folder (\(folder.displayPath)). Scan stopped to avoid false positives."
+                ))
+            }
+            do {
+                _ = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            } catch {
+                return .failure(ScanFailure(
+                    message: "Could not read installed applications folder (\(folder.displayPath)). Scan stopped to avoid false positives."
+                ))
+            }
+
             guard let enumerator = FileManager.default.enumerator(
                 at: folder,
                 includingPropertiesForKeys: Array(keys),
                 options: [.skipsHiddenFiles],
                 errorHandler: { _, _ in true }
             ) else {
-                continue
+                return .failure(ScanFailure(
+                    message: "Could not read installed applications folder (\(folder.displayPath)). Scan stopped to avoid false positives."
+                ))
             }
 
             for case let url as URL in enumerator {
@@ -283,58 +430,130 @@ struct OrphanedFilesService: Sendable {
                 }
                 if url.pathExtension.lowercased() == "app" {
                     enumerator.skipDescendants()
-                    collectAppIdentifiers(from: url, into: &identifiers)
+                    inventory.appCount += 1
+                    collectAppIdentifiers(from: url, into: &inventory)
                 } else if values.isPackage == true {
                     enumerator.skipDescendants()
                 }
             }
         }
 
-        for runningID in runningIdentifiers {
-            let formatted = Self.pearFormat(runningID)
-            if formatted.count >= 5 {
-                identifiers.insert(formatted)
-            }
+        guard inventory.appCount >= minimumInstalledAppCount else {
+            return .failure(ScanFailure(
+                message: "No installed applications were detected. Scan stopped to avoid false positives."
+            ))
         }
 
-        return identifiers
+        for runningID in runningIdentifiers {
+            inventory.insert(runningID)
+        }
+
+        collectCLIToolAndHomebrewNames(into: &inventory)
+        collectSystemServiceNames(into: &inventory)
+
+        return .success(inventory)
     }
 
-    private func collectAppIdentifiers(from appURL: URL, into identifiers: inout Set<String>) {
-        let appBaseName = Self.pearFormat(appURL.deletingPathExtension().lastPathComponent)
-        if appBaseName.count >= 5 {
-            identifiers.insert(appBaseName)
+    private func collectAppIdentifiers(from appURL: URL, into inventory: inout InstalledInventory) {
+        inventory.insert(appURL.deletingPathExtension().lastPathComponent)
+        collectBundlePlistIdentifiers(at: appURL, into: &inventory)
+
+        let contentsURL = appURL.appendingPathComponent("Contents", isDirectory: true)
+        for subdirectory in Self.nestedBundleSubdirectories {
+            let folderURL = contentsURL.appendingPathComponent(subdirectory, isDirectory: true)
+            collectNestedBundles(in: folderURL, depthRemaining: 2, into: &inventory)
+        }
+    }
+
+    private func collectBundlePlistIdentifiers(at bundleURL: URL, into inventory: inout InstalledInventory) {
+        let infoURL = bundleURL.appendingPathComponent("Contents/Info.plist")
+        guard let info = NSDictionary(contentsOf: infoURL) else { return }
+
+        for key in Self.bundleInfoKeys {
+            guard let value = info[key] as? String else { continue }
+            inventory.insert(value)
+            if key == "CFBundleIdentifier",
+               let lastComponent = value.split(separator: ".").last {
+                inventory.insert(String(lastComponent), allowSubstring: false)
+            }
+        }
+    }
+
+    private func collectNestedBundles(
+        in folderURL: URL,
+        depthRemaining: Int,
+        into inventory: inout InstalledInventory
+    ) {
+        guard depthRemaining > 0,
+              let children = try? FileManager.default.contentsOfDirectory(
+                  at: folderURL,
+                  includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                  options: [.skipsHiddenFiles]
+              ) else {
+            return
         }
 
-        let infoURL = appURL.appendingPathComponent("Contents/Info.plist")
-        if let info = NSDictionary(contentsOf: infoURL) {
-            for key in ["CFBundleIdentifier", "CFBundleDisplayName", "CFBundleName"] {
-                if let value = info[key] as? String {
-                    let formatted = Self.pearFormat(value)
-                    if formatted.count >= 5 {
-                        identifiers.insert(formatted)
+        for child in children {
+            guard let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  values.isSymbolicLink != true else {
+                continue
+            }
+            let ext = child.pathExtension.lowercased()
+            if Self.nestedBundleExtensions.contains(ext) {
+                collectBundlePlistIdentifiers(at: child, into: &inventory)
+            } else if values.isDirectory == true && depthRemaining > 1 {
+                collectNestedBundles(in: child, depthRemaining: depthRemaining - 1, into: &inventory)
+            }
+        }
+    }
+
+    private func collectCLIToolAndHomebrewNames(into inventory: inout InstalledInventory) {
+        for folder in cliBinaryFolders + homebrewPackageFolders {
+            guard let children = try? FileManager.default.contentsOfDirectory(
+                at: folder,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            ) else {
+                continue
+            }
+            for child in children {
+                inventory.insert(child.lastPathComponent, allowSubstring: false)
+            }
+        }
+    }
+
+    private func collectSystemServiceNames(into inventory: inout InstalledInventory) {
+        for folder in systemServiceFolders {
+            guard let children = try? FileManager.default.contentsOfDirectory(
+                at: folder,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            ) else {
+                continue
+            }
+            for child in children {
+                if child.pathExtension.lowercased() == "plist" {
+                    let stem = child.deletingPathExtension().lastPathComponent
+                    inventory.insert(stem)
+                    if let lastComponent = stem.split(separator: ".").last {
+                        inventory.insert(String(lastComponent), allowSubstring: false)
                     }
+                } else {
+                    inventory.insert(child.lastPathComponent, allowSubstring: false)
                 }
             }
         }
+    }
 
-        let plugInsURL = appURL.appendingPathComponent("Contents/PlugIns", isDirectory: true)
-        if let plugIns = try? FileManager.default.contentsOfDirectory(
-            at: plugInsURL,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) {
-            for plugin in plugIns where plugin.pathExtension.lowercased() == "appex" {
-                let pluginInfoURL = plugin.appendingPathComponent("Contents/Info.plist")
-                if let pluginInfo = NSDictionary(contentsOf: pluginInfoURL),
-                   let pluginID = pluginInfo["CFBundleIdentifier"] as? String {
-                    let formatted = Self.pearFormat(pluginID)
-                    if formatted.count >= 5 {
-                        identifiers.insert(formatted)
-                    }
-                }
-            }
+    private func isRegisteredInLaunchServices(_ bundleID: String) -> Bool {
+        if isBundleRegistered(bundleID) {
+            return true
         }
+        let segments = bundleID.split(separator: ".")
+        if segments.count > 3 {
+            return isBundleRegistered(segments.prefix(3).joined(separator: "."))
+        }
+        return false
     }
 
     private func containerBundleIdentifier(at url: URL) -> String? {
@@ -343,31 +562,55 @@ struct OrphanedFilesService: Sendable {
         return metadata["MCMMetadataIdentifier"] as? String
     }
 
-    private func isRelatedOrExcluded(
+    private func classifyOrphan(
         _ url: URL,
         relativeRoot: String,
-        installedIdentifiers: Set<String>
-    ) -> Bool {
+        inventory: InstalledInventory
+    ) -> OrphanedConfidence? {
         let normalizedName = Self.pearFormat(url.lastPathComponent)
+        let normalizedStem = Self.pearFormat(Self.strippingKnownSuffix(url.lastPathComponent))
         let normalizedPath = Self.pearFormat(url.standardized.path)
+
+        if Self.isUUIDFormatted(normalizedName) {
+            return nil
+        }
 
         if relativeRoot == "Library/Containers",
            let containerBundleID = containerBundleIdentifier(at: url) {
             let formattedMeta = Self.pearFormat(containerBundleID)
             if Self.skipTerms.contains(where: { formattedMeta.contains($0) }) {
-                return true
+                return nil
             }
-            if installedIdentifiers.contains(where: { identifier in
+            if inventory.exactNames.contains(formattedMeta) {
+                return nil
+            }
+            if inventory.substringIdentifiers.contains(where: { identifier in
                 formattedMeta.contains(identifier) || (formattedMeta.count >= 5 && identifier.contains(formattedMeta))
             }) {
-                return true
+                return nil
             }
+            if isRegisteredInLaunchServices(containerBundleID) {
+                return nil
+            }
+            return .likely
         }
 
-        if Self.isUUIDFormatted(normalizedName) {
-            return true
+        if inventory.exactNames.contains(normalizedName) ||
+            (!normalizedStem.isEmpty && inventory.exactNames.contains(normalizedStem)) {
+            return nil
         }
 
-        return installedIdentifiers.contains { normalizedPath.contains($0) }
+        if inventory.substringIdentifiers.contains(where: { normalizedPath.contains($0) }) {
+            return nil
+        }
+
+        if let bundleID = Self.extractedBundleIdentifier(from: url.lastPathComponent) {
+            if isRegisteredInLaunchServices(bundleID) {
+                return nil
+            }
+            return .likely
+        }
+
+        return .needsReview
     }
 }

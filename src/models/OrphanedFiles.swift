@@ -1,14 +1,29 @@
 import Foundation
 
+enum OrphanedConfidence: String, Hashable, Sendable, Comparable {
+    case likely
+    case needsReview
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs == .likely && rhs == .needsReview
+    }
+}
+
 struct OrphanedFile: Identifiable, Hashable, Sendable {
     let url: URL
     let name: String
     let location: String
     let size: Int64
     let identity: FileIdentity
+    var confidence: OrphanedConfidence = .likely
     var isSelected: Bool = false
 
     var id: URL { url }
+}
+
+enum OrphanedScanOutcome: Equatable, Sendable {
+    case completed([OrphanedFile])
+    case failed(String)
 }
 
 struct OrphanedRemovalPlan: Identifiable, Sendable {
@@ -31,6 +46,7 @@ enum OrphanedStage: Equatable, Sendable {
     case intro
     case results
     case done(OrphanedRemovalReport)
+    case error(String)
 }
 
 func filterOrphanedFiles(_ items: [OrphanedFile], matching query: String) -> [OrphanedFile] {

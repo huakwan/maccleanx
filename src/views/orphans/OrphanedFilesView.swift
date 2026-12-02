@@ -7,6 +7,7 @@ struct OrphanedFilesView: View {
     @ObservedObject var state: AppState
     @LocalState private var search = ""
     @LocalState private var sort = Sort.size
+    @LocalState private var showNeedsReview = false
     @FocusState private var focusedSort: Sort?
     private let theme = SectionTheme.orphanedFiles
 
@@ -15,8 +16,18 @@ struct OrphanedFilesView: View {
         case name = "Name"
     }
 
+    private var needsReviewCount: Int {
+        state.orphanedFiles.filter { $0.confidence == .needsReview }.count
+    }
+
     private var visibleFiles: [OrphanedFile] {
-        filterOrphanedFiles(state.orphanedFiles, matching: search).sorted { first, second in
+        let scoped = showNeedsReview
+            ? state.orphanedFiles
+            : state.orphanedFiles.filter { $0.confidence == .likely }
+        return filterOrphanedFiles(scoped, matching: search).sorted { first, second in
+            if first.confidence != second.confidence {
+                return first.confidence < second.confidence
+            }
             if sort == .size, first.size != second.size {
                 return first.size > second.size
             }
@@ -49,6 +60,8 @@ struct OrphanedFilesView: View {
                     resultsView
                 case .done(let report):
                     doneView(report)
+                case .error(let message):
+                    errorView(message)
                 }
             }
         }
@@ -157,6 +170,28 @@ struct OrphanedFilesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func errorView(_ message: String) -> some View {
+        VStack(spacing: 20) {
+            Spacer()
+            heroEmblem(symbol: "exclamationmark.triangle")
+            VStack(spacing: 8) {
+                Text("Scan Stopped for Safety")
+                    .font(.system(size: 30, weight: .semibold))
+                Text(message)
+                    .font(.system(size: 14))
+                    .foregroundStyle(theme.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 520)
+            }
+            Button("Try Again") {
+                Task { await state.scanOrphanedFiles() }
+            }
+            .buttonStyle(UninstallButtonStyle(theme: theme))
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private func heroEmblem(symbol: String) -> some View {
         ZStack {
             RadialGradient(
@@ -208,10 +243,12 @@ struct OrphanedFilesView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(state.orphanedFiles.count) orphaned \(state.orphanedFiles.count == 1 ? "item" : "items")")
+                    let scope = showNeedsReview ? state.orphanedFiles : state.orphanedFiles.filter { $0.confidence == .likely }
+                    let scopeSize = scope.reduce(0) { $0 + $1.size }
+                    Text("\(scope.count) orphaned \(scope.count == 1 ? "item" : "items")")
                         .font(.system(size: 25, weight: .semibold))
                         .monospacedDigit()
-                    Text("\(formattedSize(state.orphanedTotalSize)) total across user Library folders")
+                    Text("\(formattedSize(scopeSize)) total across user Library folders")
                         .font(.caption)
                         .foregroundStyle(theme.secondary)
                         .lineLimit(1)
@@ -306,6 +343,16 @@ struct OrphanedFilesView: View {
                 .font(.caption)
                 .foregroundStyle(theme.secondary)
             Spacer()
+            if needsReviewCount > 0 {
+                Button(showNeedsReview ? "Hide unverified (\(needsReviewCount))" : "Show \(needsReviewCount) needing review") {
+                    showNeedsReview.toggle()
+                    if !showNeedsReview {
+                        state.deselectOrphans(confidence: .needsReview)
+                    }
+                }
+                .buttonStyle(HeaderPillStyle(fill: showNeedsReview ? 0.24 : 0.12))
+                .font(.caption.weight(.medium))
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -322,6 +369,12 @@ struct OrphanedFilesView: View {
                     "No Orphaned Files Found",
                     systemImage: "checkmark.circle",
                     description: Text("No leftover files from uninstalled apps were detected.")
+                )
+            } else if items.isEmpty, !showNeedsReview, search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ContentUnavailableView(
+                    "No Verified Orphaned Files",
+                    systemImage: "checkmark.shield",
+                    description: Text("Only \(needsReviewCount) unverified \(needsReviewCount == 1 ? "item was" : "items were") found. Use \"Show \(needsReviewCount) needing review\" above to inspect them manually.")
                 )
             } else if items.isEmpty {
                 ContentUnavailableView(
@@ -368,6 +421,15 @@ struct OrphanedFilesView: View {
                     .truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if item.confidence == .needsReview {
+                Text("Needs review")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.orange.opacity(0.14), in: Capsule())
+            }
 
             Text(item.location)
                 .font(.caption2.weight(.medium))
@@ -458,7 +520,6 @@ private struct OrphanedRemovalConfirmationSheet: View {
                 .keyboardShortcut(.cancelAction)
             Button("Move to Trash", role: .destructive, action: confirm)
                 .buttonStyle(RemovalDialogButtonStyle(theme: theme))
-                .keyboardShortcut(.defaultAction)
         }
     }
 }

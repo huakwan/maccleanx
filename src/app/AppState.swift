@@ -191,7 +191,7 @@ final class AppState: ObservableObject {
     private var junkScanTask: Task<[JunkCategory], Never>?
     private var largeOldScanTask: Task<LargeOldScanResult, Never>?
     private var largeOldScanCancellation: LargeOldScanCancellation?
-    private var orphanScanTask: Task<[OrphanedFile], Never>?
+    private var orphanScanTask: Task<OrphanedScanOutcome, Never>?
     private var slimmerScanTask: Task<[SlimmableApplication], Never>?
     private var devEnvScanTask: Task<[DevEnvironmentGroup], Never>?
     private var workspaceScanTask: Task<[OrphanedIDEWorkspace], Never>?
@@ -705,7 +705,7 @@ final class AppState: ObservableObject {
             orphanedService.scan(runningIdentifiers: runningIdentifiers)
         }
         orphanScanTask = task
-        let scanned = await withTaskCancellationHandler {
+        let outcome = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             task.cancel()
@@ -714,8 +714,14 @@ final class AppState: ObservableObject {
             return
         }
         orphanScanTask = nil
-        orphanedFiles = scanned
-        orphanedStage = .results
+        switch outcome {
+        case .completed(let scanned):
+            orphanedFiles = scanned
+            orphanedStage = .results
+        case .failed(let message):
+            orphanedFiles = []
+            orphanedStage = .error(message)
+        }
         isScanningOrphans = false
     }
 
@@ -725,6 +731,13 @@ final class AppState: ObservableObject {
             return
         }
         orphanedFiles[index].isSelected = selected
+    }
+
+    func deselectOrphans(confidence: OrphanedConfidence) {
+        guard !isOrphanBusy else { return }
+        for index in orphanedFiles.indices where orphanedFiles[index].confidence == confidence {
+            orphanedFiles[index].isSelected = false
+        }
     }
 
     func requestRemoveOrphanedFiles() {
@@ -742,9 +755,10 @@ final class AppState: ObservableObject {
         orphanedRemovalConfirmation = nil
         isRemovingOrphans = true
 
+        let runningIdentifiers = currentRunningIdentifiers()
         let orphanedService = self.orphanedService
         let report = await Task.detached(priority: .userInitiated) {
-            orphanedService.remove(plan)
+            orphanedService.remove(plan, runningIdentifiers: runningIdentifiers)
         }.value
 
         orphanedFiles.removeAll { !$0.url.lstatExists }

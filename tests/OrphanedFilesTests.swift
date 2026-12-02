@@ -6,11 +6,13 @@ struct OrphanedFilesTests {
 
     static func runAll() throws {
         let tests: [(String, (Self) throws -> Void)] = [
-            ("Orphaned Files normalizes names, detects UUIDs, and enforces skip rules", { $0.testPearFormatUUIDAndSkipRules() }),
-            ("Orphaned Files enforces direct-child, protected, and symlink rules", { try $0.testEligibilityDirectChildAndSymlinkProtection() }),
-            ("Orphaned Files discovers leftovers with Pearcleaner rules and sorts by size", { try $0.testDiscoveryPearcleanerEdgeCasesAndSorting() }),
+            ("Orphaned Files normalizes names, detects UUIDs, extracts bundle IDs, and enforces skip rules", { $0.testPearFormatUUIDAndSkipRules() }),
+            ("Orphaned Files enforces direct-child, protected, excluded-root, and symlink rules", { try $0.testEligibilityDirectChildAndSymlinkProtection() }),
+            ("Orphaned Files fails closed when no installed apps or unreadable app folders are found", { try $0.testScanFailsClosedWhenAppsUnavailable() }),
+            ("Orphaned Files protects short app names, LaunchServices, CLI tools, nested bundles, and system services", { try $0.testShortNamesLaunchServicesCLINestedAndSystemExclusions() }),
+            ("Orphaned Files discovers leftovers with Pearcleaner rules, confidence levels, and sorting", { try $0.testDiscoveryPearcleanerEdgeCasesAndSorting() }),
             ("Orphaned Files filters by name, location, and path", { try $0.testFilteringByNameLocationAndPath() }),
-            ("Orphaned Files moves selected items to Trash with TOCTOU checks", { try $0.testRemoveMovesToTrashWithTOCTOUProtection() })
+            ("Orphaned Files moves selected items to Trash with TOCTOU, re-verification, and no auto-unlock", { try $0.testRemoveMovesToTrashWithTOCTOUAndSafetyChecks() })
         ]
 
         for (name, test) in tests {
@@ -35,11 +37,46 @@ struct OrphanedFilesTests {
         expect(OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/Google")))
         expect(OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/MacZestKit")))
         expect(OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/com.1password.1password")))
+        expect(OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/org.cups.PrintingPrefs.plist")))
         expect(!OrphanedFilesService.isSkipped(URL(fileURLWithPath: "/tmp/com.oldvendor.removedapp")))
+
+        expectEqual(OrphanedFilesService.extractedBundleIdentifier(from: "com.oldvendor.removedapp"), "com.oldvendor.removedapp")
+        expectEqual(OrphanedFilesService.extractedBundleIdentifier(from: "org.gpgtools.updater.plist"), "org.gpgtools.updater")
+        expectEqual(
+            OrphanedFilesService.extractedBundleIdentifier(from: "com.axosoft.gitkraken.ShipIt.9E39F573-6A09-59E8-BFF2-F32B0F2D5870.plist"),
+            "com.axosoft.gitkraken.ShipIt"
+        )
+        expectEqual(OrphanedFilesService.extractedBundleIdentifier(from: "net.battle.plist"), "net.battle")
+        expectEqual(OrphanedFilesService.extractedBundleIdentifier(from: "MysteryFolder"), nil)
+        expectEqual(OrphanedFilesService.extractedBundleIdentifier(from: "default.store"), nil)
+        expectEqual(OrphanedFilesService.extractedBundleIdentifier(from: "Creative Cloud Content Manager.node"), nil)
+    }
+
+    private func makeService(
+        applicationFolders: [URL]? = nil,
+        cliBinaryFolders: [URL] = [],
+        homebrewPackageFolders: [URL] = [],
+        systemServiceFolders: [URL] = [],
+        isBundleRegistered: @escaping @Sendable (String) -> Bool = { _ in false },
+        minimumInstalledAppCount: Int = 1,
+        moveToTrash: @escaping @Sendable (URL) throws -> Void = { url in
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        }
+    ) -> OrphanedFilesService {
+        OrphanedFilesService(
+            homeDirectory: fixture.home,
+            applicationFolders: applicationFolders ?? [fixture.apps],
+            cliBinaryFolders: cliBinaryFolders,
+            homebrewPackageFolders: homebrewPackageFolders,
+            systemServiceFolders: systemServiceFolders,
+            isBundleRegistered: isBundleRegistered,
+            minimumInstalledAppCount: minimumInstalledAppCount,
+            moveToTrash: moveToTrash
+        )
     }
 
     func testEligibilityDirectChildAndSymlinkProtection() throws {
-        let service = OrphanedFilesService(homeDirectory: fixture.home, applicationFolders: [fixture.apps])
+        let service = makeService()
 
         for root in OrphanedFilesService.roots {
             expect(!service.isEligible(fixture.home.appendingPathComponent(root.relativePath)))
@@ -54,6 +91,9 @@ struct OrphanedFilesTests {
             "Library/Application Support/../Caches/com.old.app",
             "Library/Application Support/com.oldvendor.app/nested.dat",
             "Library/Preferences/com.oldvendor.app/sub.plist",
+            "Library/LaunchAgents/com.old.agent.plist",
+            "Library/PreferencePanes/Old.prefPane",
+            "Library/Internet Plug-Ins/Old.plugin",
             "Library/Application Support/Google",
             "Library/Application Support/MacZestKit",
             "Library/Containers/com.apple.Safari",
@@ -71,6 +111,91 @@ struct OrphanedFilesTests {
         expect(service.isEligible(fixture.home.appendingPathComponent("Library/Application Support/com.oldvendor.app")))
         expect(service.isEligible(fixture.home.appendingPathComponent("Library/Preferences/com.oldvendor.app.plist")))
         expect(service.isEligible(fixture.home.appendingPathComponent("Library/Application Support/Caches/com.oldvendor.assets")))
+    }
+
+    func testScanFailsClosedWhenAppsUnavailable() throws {
+        _ = try fixture.createFile("Library/Application Support/com.oldvendor.removedapp/leftover.dat", bytes: 4_096)
+
+        // Zero installed apps -> must fail instead of flagging everything as orphaned.
+        let emptyResult = makeService(applicationFolders: []).scan(runningIdentifiers: [])
+        guard case .failed(let emptyMessage) = emptyResult else {
+            expect(false)
+            return
+        }
+        expect(emptyMessage.contains("No installed applications"))
+
+        // Existing but unreadable applications folder -> must fail.
+        let unreadableApps = fixture.root.appendingPathComponent("UnreadableApps", isDirectory: true)
+        try FileManager.default.createDirectory(at: unreadableApps, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableApps.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: unreadableApps.path) }
+
+        let unreadableResult = makeService(applicationFolders: [unreadableApps]).scan(runningIdentifiers: [])
+        guard case .failed(let unreadableMessage) = unreadableResult else {
+            expect(false)
+            return
+        }
+        expect(unreadableMessage.contains("Could not read"))
+    }
+
+    func testShortNamesLaunchServicesCLINestedAndSystemExclusions() throws {
+        try fixture.createApp(
+            bundleName: "Hex",
+            bundleID: "anomaly.hex",
+            displayName: "Hex",
+            executableName: "Hex"
+        )
+        try fixture.createApp(
+            bundleName: "Visual Studio Code",
+            bundleID: "com.microsoft.VSCode",
+            displayName: "Code",
+            executableName: "Electron",
+            nestedBundles: [
+                ("Library/LoginItems/Helper.app", "com.example.loginhelper", "Login Helper"),
+                ("XPCServices/Worker.xpc", "com.example.xpcworker", nil)
+            ]
+        )
+
+        let cliDir = fixture.root.appendingPathComponent("cli-bin", isDirectory: true)
+        let brewDir = fixture.root.appendingPathComponent("Caskroom", isDirectory: true)
+        let sysDir = fixture.root.appendingPathComponent("SystemDaemons", isDirectory: true)
+        try FileManager.default.createDirectory(at: cliDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: brewDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: sysDir, withIntermediateDirectories: true)
+        try Data().write(to: cliDir.appendingPathComponent("go"))
+        try FileManager.default.createDirectory(at: brewDir.appendingPathComponent("zoxide", isDirectory: true), withIntermediateDirectories: true)
+        try Data().write(to: sysDir.appendingPathComponent("com.apple.localizationswitcherd.plist"))
+
+        // Short app names, nested bundles, LaunchServices-registered, CLI, Homebrew, and system services -> excluded.
+        _ = try fixture.createFile("Library/Application Support/hex/model.bin", bytes: 4_096)
+        _ = try fixture.createFile("Library/Application Support/Code/settings.json", bytes: 4_096)
+        _ = try fixture.createFile("Library/Containers/com.example.loginhelper/data.bin", bytes: 4_096)
+        _ = try fixture.createFile("Library/Preferences/com.example.xpcworker.plist", bytes: 4_096)
+        _ = try fixture.createFile("Library/HTTP Storages/org.gpgtools.updater/cache.db", bytes: 4_096)
+        _ = try fixture.createFile("Library/Preferences/org.gpgtools.updater.plist", bytes: 4_096)
+        _ = try fixture.createFile("Library/Application Support/go/env", bytes: 4_096)
+        _ = try fixture.createFile("Library/Application Support/zoxide/db.zo", bytes: 4_096)
+        _ = try fixture.createFile("Library/Preferences/localizationswitcherd.plist", bytes: 4_096)
+        _ = try fixture.createFile("Library/Preferences/org.cups.PrintingPrefs.plist", bytes: 4_096)
+
+        // Real reverse-DNS orphan (.likely) and ambiguous non-reverse-DNS folder (.needsReview).
+        _ = try fixture.createFile("Library/Application Support/com.oldvendor.removedapp/leftover.dat", bytes: 8_192)
+        _ = try fixture.createFile("Library/Application Support/MysteryFolder/mystery.dat", bytes: 16_384)
+
+        let service = makeService(
+            cliBinaryFolders: [cliDir],
+            homebrewPackageFolders: [brewDir],
+            systemServiceFolders: [sysDir],
+            isBundleRegistered: { $0 == "org.gpgtools.updater" }
+        )
+
+        guard case .completed(let items) = service.scan(runningIdentifiers: []) else {
+            expect(false)
+            return
+        }
+
+        expectEqual(items.map(\.name), ["com.oldvendor.removedapp", "MysteryFolder"])
+        expectEqual(items.map(\.confidence), [.likely, .needsReview])
     }
 
     func testDiscoveryPearcleanerEdgeCasesAndSorting() throws {
@@ -121,8 +246,11 @@ struct OrphanedFilesTests {
         _ = try fixture.createFile("Library/Preferences/ByHost/com.oldvendor.host.plist", bytes: 4_096)
         _ = try fixture.createFile("Library/Application Support/com.unrelated.testrunner/runner.dat", bytes: 4_096)
 
-        let service = OrphanedFilesService(homeDirectory: fixture.home, applicationFolders: [fixture.apps])
-        let items = service.scan(runningIdentifiers: ["com.running.externalapp"])
+        let service = makeService()
+        guard case .completed(let items) = service.scan(runningIdentifiers: ["com.running.externalapp"]) else {
+            expect(false)
+            return
+        }
 
         expectEqual(
             items.map(\.name),
@@ -134,17 +262,21 @@ struct OrphanedFilesTests {
                 "com.unrelated.testrunner"
             ]
         )
-        expect(items.allSatisfy { !$0.isSelected })
+        expect(items.allSatisfy { !$0.isSelected && $0.confidence == .likely })
         expectEqual(items.first?.location, "Application Support")
         expectEqual(items.first { $0.name == "com.oldvendor.assets" }?.location, "Application Support Caches")
     }
 
     func testFilteringByNameLocationAndPath() throws {
+        try fixture.createApp(bundleName: "DummyApp", bundleID: "com.example.dummy", displayName: "Dummy")
         let supportURL = try fixture.createFile("Library/Application Support/com.oldvendor.alpha/data.bin", bytes: 4_096)
             .deletingLastPathComponent()
         let prefsURL = try fixture.createFile("Library/Preferences/com.legacy.beta.plist", bytes: 4_096)
-        let service = OrphanedFilesService(homeDirectory: fixture.home, applicationFolders: [fixture.apps])
-        let items = service.scan(runningIdentifiers: [])
+        let service = makeService()
+        guard case .completed(let items) = service.scan(runningIdentifiers: []) else {
+            expect(false)
+            return
+        }
 
         expectEqual(items.map(\.url), [supportURL, prefsURL].sorted { $0.lastPathComponent < $1.lastPathComponent })
         expectEqual(filterOrphanedFiles(items, matching: "  \n ").count, 2)
@@ -154,42 +286,54 @@ struct OrphanedFilesTests {
         expect(filterOrphanedFiles(items, matching: "missing").isEmpty)
     }
 
-    func testRemoveMovesToTrashWithTOCTOUProtection() throws {
-        try fixture.createApp(bundleName: "KeepMe", bundleID: "com.example.keepme", displayName: "KeepMe", pluginBundleIDs: [])
+    func testRemoveMovesToTrashWithTOCTOUAndSafetyChecks() throws {
+        try fixture.createApp(bundleName: "KeepMe", bundleID: "com.example.keepme", displayName: "KeepMe")
         let keepSupport = try fixture.createFile("Library/Application Support/com.example.keepme/keep.dat", bytes: 4_096)
         let orphanFolder = try fixture.createFile("Library/Application Support/com.oldvendor.deletedapp/orphan.dat", bytes: 8_192)
             .deletingLastPathComponent()
-        let lockedOrphan = try fixture.createFile("Library/Application Support/com.oldvendor.lockedapp/locked.dat", bytes: 4_096)
-            .deletingLastPathComponent()
+        let lockedPrefs = try fixture.createFile("Library/Preferences/com.oldvendor.locked.plist", bytes: 4_096)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: lockedPrefs.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: lockedPrefs.path) }
+
         let deniedPrefs = try fixture.createFile("Library/Preferences/com.oldvendor.denied.plist", bytes: 4_096)
         let replacedPrefs = try fixture.createFile("Library/Preferences/com.oldvendor.replaced.plist", bytes: 4_096)
+        let reinstalledAppData = try fixture.createFile("Library/Application Support/com.oldvendor.reinstalled/data.bin", bytes: 4_096)
+            .deletingLastPathComponent()
+        let newlyRunningPrefs = try fixture.createFile("Library/Preferences/com.oldvendor.nowrunning.plist", bytes: 4_096)
 
-        let scanner = OrphanedFilesService(homeDirectory: fixture.home, applicationFolders: [fixture.apps])
-        let scanned = scanner.scan(runningIdentifiers: [])
+        let scanner = makeService()
+        guard case .completed(let scanned) = scanner.scan(runningIdentifiers: []) else {
+            expect(false)
+            return
+        }
         expectEqual(
             Set(scanned.map(\.name)),
-            ["com.oldvendor.deletedapp", "com.oldvendor.lockedapp", "com.oldvendor.denied.plist", "com.oldvendor.replaced.plist"]
+            [
+                "com.oldvendor.deletedapp",
+                "com.oldvendor.locked.plist",
+                "com.oldvendor.denied.plist",
+                "com.oldvendor.replaced.plist",
+                "com.oldvendor.reinstalled",
+                "com.oldvendor.nowrunning.plist"
+            ]
         )
 
-        // Replace file after scan to trigger TOCTOU identity mismatch.
+        // Install an app after scan and replace another file to trigger post-scan & TOCTOU guards.
+        try fixture.createApp(bundleName: "Reinstalled", bundleID: "com.oldvendor.reinstalled", displayName: "Reinstalled")
         try FileManager.default.removeItem(at: replacedPrefs)
         try Data(repeating: 9, count: 4_096).write(to: replacedPrefs)
 
         let trashDir = fixture.root.appendingPathComponent("Trash", isDirectory: true)
         try FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
 
-        let unlocked = OrphanUnlockedRecorder()
-        let lockedAttempted = OrphanUnlockedRecorder()
-        let remover = OrphanedFilesService(
-            homeDirectory: fixture.home,
-            applicationFolders: [fixture.apps],
-            unlockItem: { url in unlocked.record(url.lastPathComponent) },
+        let moveAttempts = OrphanRecordedNames()
+        let remover = makeService(
             moveToTrash: { url in
+                moveAttempts.record(url.lastPathComponent)
                 if url == deniedPrefs {
                     throw CocoaError(.fileWriteNoPermission)
                 }
-                if url == lockedOrphan && lockedAttempted.names.isEmpty {
-                    lockedAttempted.record("first-fail")
+                if url == lockedPrefs {
                     throw CocoaError(.fileWriteNoPermission)
                 }
                 try FileManager.default.moveItem(at: url, to: trashDir.appendingPathComponent(UUID().uuidString))
@@ -197,27 +341,32 @@ struct OrphanedFilesTests {
         )
 
         let plan = OrphanedRemovalPlan(items: scanned)
-        let report = remover.remove(plan)
+        let report = remover.remove(plan, runningIdentifiers: ["com.oldvendor.nowrunning"])
 
-        // orphanFolder + lockedOrphan = 2 moved; deniedPrefs + replacedPrefs = 2 failed.
-        expectEqual(report.movedCount, 2)
-        expectEqual(report.failedCount, 2)
-        expectEqual(report.failures.count, 2)
+        // Only orphanFolder moves; locked, denied, replaced, reinstalled, and now-running fail safely.
+        expectEqual(report.movedCount, 1)
+        expectEqual(report.failedCount, 5)
+        expectEqual(report.failures.count, 5)
         expectEqual(report.hasPermissionError, true)
+        expect(report.failures.contains { $0.contains("com.oldvendor.locked.plist") && $0.contains("locked") })
         expect(report.failures.contains { $0.contains("com.oldvendor.denied.plist") })
         expect(report.failures.contains { $0.contains("com.oldvendor.replaced.plist") })
+        expect(report.failures.contains { $0.contains("com.oldvendor.reinstalled") })
+        expect(report.failures.contains { $0.contains("com.oldvendor.nowrunning.plist") })
         expect(report.freedBytes > 0)
         expect(!FileManager.default.fileExists(atPath: orphanFolder.path))
-        expect(!FileManager.default.fileExists(atPath: lockedOrphan.path))
+        expect(FileManager.default.fileExists(atPath: lockedPrefs.path))
         expect(FileManager.default.fileExists(atPath: deniedPrefs.path))
         expect(FileManager.default.fileExists(atPath: replacedPrefs.path))
+        expect(FileManager.default.fileExists(atPath: reinstalledAppData.path))
+        expect(FileManager.default.fileExists(atPath: newlyRunningPrefs.path))
         expect(FileManager.default.fileExists(atPath: keepSupport.path))
-        // lockedOrphan succeeded on retry after unlockItem; deniedPrefs also tried unlockItem; replacedPrefs (TOCTOU) did not.
-        expectEqual(Set(unlocked.names), ["com.oldvendor.lockedapp", "com.oldvendor.denied.plist"])
+        // Replaced, reinstalled, and now-running items must never even reach moveToTrash.
+        expectEqual(Set(moveAttempts.names), ["com.oldvendor.deletedapp", "com.oldvendor.locked.plist", "com.oldvendor.denied.plist"])
     }
 }
 
-private final class OrphanUnlockedRecorder: @unchecked Sendable {
+private final class OrphanRecordedNames: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [String] = []
 
@@ -268,16 +417,26 @@ private struct OrphanFixture {
         return url
     }
 
-    func createApp(bundleName: String, bundleID: String, displayName: String, pluginBundleIDs: [String]) throws {
+    func createApp(
+        bundleName: String,
+        bundleID: String,
+        displayName: String,
+        executableName: String? = nil,
+        pluginBundleIDs: [String] = [],
+        nestedBundles: [(relativePath: String, bundleID: String, name: String?)] = []
+    ) throws {
         let appURL = apps.appendingPathComponent("\(bundleName).app", isDirectory: true)
         let contents = appURL.appendingPathComponent("Contents", isDirectory: true)
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-        let plist: [String: Any] = [
+        var plist: [String: Any] = [
             "CFBundleIdentifier": bundleID,
             "CFBundleName": bundleName,
             "CFBundleDisplayName": displayName,
             "CFBundlePackageType": "APPL"
         ]
+        if let executableName {
+            plist["CFBundleExecutable"] = executableName
+        }
         let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         try data.write(to: contents.appendingPathComponent("Info.plist"))
 
@@ -287,6 +446,17 @@ private struct OrphanFixture {
             let pluginPlist: [String: Any] = ["CFBundleIdentifier": pluginID]
             let pluginData = try PropertyListSerialization.data(fromPropertyList: pluginPlist, format: .xml, options: 0)
             try pluginData.write(to: pluginContents.appendingPathComponent("Info.plist"))
+        }
+
+        for nested in nestedBundles {
+            let nestedContents = contents.appendingPathComponent("\(nested.relativePath)/Contents", isDirectory: true)
+            try FileManager.default.createDirectory(at: nestedContents, withIntermediateDirectories: true)
+            var nestedPlist: [String: Any] = ["CFBundleIdentifier": nested.bundleID]
+            if let name = nested.name {
+                nestedPlist["CFBundleName"] = name
+            }
+            let nestedData = try PropertyListSerialization.data(fromPropertyList: nestedPlist, format: .xml, options: 0)
+            try nestedData.write(to: nestedContents.appendingPathComponent("Info.plist"))
         }
     }
 }
