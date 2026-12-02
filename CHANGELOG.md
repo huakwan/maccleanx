@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.2.0](https://github.com/huakwan/maczestkit/compare/v1.1.1...v1.2.0) (2026-12-02)
+
+### Features
+
+* app-updates check github releases via repo link ([fd89359](https://github.com/huakwan/maczestkit/commit/fd8935955fe596960697618923ce5eef43f27e5e))
+
+### Bug Fixes
+
+* orphans fail scans safely and gate unverified items ([d8d4001](https://github.com/huakwan/maczestkit/commit/d8d400176cbe8b01b2bc564f52d6b173125fc075))
+* trash ignore .DS_Store when counting or emptying ([d34bde7](https://github.com/huakwan/maczestkit/commit/d34bde7c9eb94ec0f0d6c281fea2c22d21d6a926))
+
 ## [1.1.1](https://github.com/huakwan/maczestkit/compare/v1.1.0...v1.1.1) (2026-12-01)
 
 ### Bug Fixes
