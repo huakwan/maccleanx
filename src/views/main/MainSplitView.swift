@@ -251,14 +251,14 @@ struct MainSplitView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 23) {
+        VStack(alignment: .leading, spacing: 18) {
             Text(sidebarTitle)
                 .font(.system(size: 20, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .padding(.horizontal, 8)
 
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 ForEach(SidebarSection.allCases) { section in
                     let isSelected = state.selectedSection == section
                     Button {
@@ -300,7 +300,8 @@ struct MainSplitView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 7)
                         .background(
                             isSelected ? AppPalette.selected : .clear,
                             in: RoundedRectangle(cornerRadius: 11)
@@ -312,7 +313,7 @@ struct MainSplitView: View {
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
             if let release = state.availableSelfUpdate {
                 Button {
