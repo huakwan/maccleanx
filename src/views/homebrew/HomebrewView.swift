@@ -254,76 +254,82 @@ struct HomebrewView: View {
         let outputText = session.output.isEmpty
             ? (session.isRunning ? "Running \(session.command)…\n" : "(no output)")
             : session.output
+        let exitCode = session.exitCode ?? 0
+        let isDoctorWarnings = session.isFinished
+            && !session.isSuccess
+            && session.command == "brew doctor"
+            && exitCode == 1
+            && session.output.contains("Warning:")
+        let isFailed = session.isFinished && !session.isSuccess && !isDoctorWarnings
 
         return VStack(spacing: 16) {
-            HStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Image(systemName: "terminal")
-                        .font(.system(size: 19, weight: .medium))
-                        .frame(width: 44, height: 44)
-                        .background(
-                            LinearGradient(colors: [theme.accent, theme.accentDeep], startPoint: .top, endPoint: .bottom),
-                            in: RoundedRectangle(cornerRadius: 12)
-                        )
-                        .accessibilityHidden(true)
+            HStack(spacing: 12) {
+                Image(systemName: "terminal")
+                    .font(.system(size: 19, weight: .medium))
+                    .frame(width: 44, height: 44)
+                    .background(
+                        LinearGradient(colors: [theme.accent, theme.accentDeep], startPoint: .top, endPoint: .bottom),
+                        in: RoundedRectangle(cornerRadius: 12)
+                    )
+                    .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(session.title)
-                            .font(.system(size: 25, weight: .semibold))
-                        Text("$ \(session.command)")
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(theme.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
-                .layoutPriority(1)
-
-                Spacer(minLength: 12)
-
-                if session.isRunning {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("Running…")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(theme.accent.opacity(0.22), in: Capsule())
-                    .overlay { Capsule().strokeBorder(theme.accent.opacity(0.45)) }
-                } else if session.isRefreshingStatus {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("Refreshing…")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(theme.accent.opacity(0.22), in: Capsule())
-                    .overlay { Capsule().strokeBorder(theme.accent.opacity(0.45)) }
-                } else {
-                    let exitCode = session.exitCode ?? 0
-                    let isDoctorWarnings = session.command == "brew doctor"
-                        && exitCode == 1
-                        && session.output.contains("Warning:")
-                    let label = if session.isSuccess {
-                        "Completed · exit \(exitCode)"
-                    } else if isDoctorWarnings {
-                        "Completed with warnings"
-                    } else {
-                        "Failed · exit \(exitCode)"
-                    }
-                    statusPill(label, color: session.isSuccess ? .green : .orange)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(session.title)
+                        .font(.system(size: 25, weight: .semibold))
+                    Text("$ \(session.command)")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(theme.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(spacing: 0) {
-                HStack {
+                HStack(spacing: 8) {
                     Text("CLI Output")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(theme.secondary)
+                    if !session.isFinished {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text(session.isRefreshingStatus ? "Refreshing…" : "Running…")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(theme.accent.opacity(0.20), in: Capsule())
+                        .overlay { Capsule().strokeBorder(theme.accent.opacity(0.40)) }
+                    } else if isFailed {
+                        HStack(spacing: 5) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.red)
+                                .accessibilityHidden(true)
+                            Text("Command failed (exit \(exitCode))")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.92))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.red.opacity(0.18), in: Capsule())
+                        .overlay { Capsule().strokeBorder(Color.red.opacity(0.42)) }
+                    } else if isDoctorWarnings {
+                        HStack(spacing: 5) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                                .accessibilityHidden(true)
+                            Text("Completed with warnings")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.92))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.18), in: Capsule())
+                        .overlay { Capsule().strokeBorder(Color.orange.opacity(0.42)) }
+                    }
                     Spacer()
                     Button {
                         copyToPasteboard(outputText)
@@ -338,48 +344,19 @@ struct HomebrewView: View {
 
                 Divider().overlay(AppPalette.border)
 
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(outputText)
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.92))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Color.clear
-                                .frame(height: 1)
-                                .id("cli-bottom")
-                        }
-                        .padding(14)
-                    }
-                    .scrollIndicators(.never)
-                    .onChange(of: session.output) { _, _ in
-                        proxy.scrollTo("cli-bottom", anchor: .bottom)
-                    }
-                }
+                HomebrewCLIOutputView(text: outputText)
+                    .id(session.id)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppPalette.control, in: RoundedRectangle(cornerRadius: 14))
             .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(AppPalette.border) }
 
-            HStack {
-                if session.isFinished {
-                    Spacer()
-                    Button {
-                        state.dismissHomebrewCLISession()
-                    } label: {
-                        Label("Back", systemImage: "chevron.left")
-                    }
-                    .buttonStyle(RemovalDialogButtonStyle(prominent: true, theme: theme))
-                    .keyboardShortcut(.escape, modifiers: [])
-                } else {
-                    Spacer()
-                    Text("Running command… Back will appear when finished.")
-                        .font(.caption)
-                        .foregroundStyle(theme.secondary)
-                    Spacer()
-                }
+            Button(session.isFinished ? "Back" : "Running") {
+                state.dismissHomebrewCLISession()
             }
+            .buttonStyle(UninstallButtonStyle(theme: theme))
+            .disabled(!session.isFinished)
+            .keyboardShortcut(.escape, modifiers: [])
         }
     }
 
@@ -1366,5 +1343,97 @@ private struct HomebrewUntapConfirmationSheet: View {
                 .buttonStyle(RemovalDialogButtonStyle(theme: theme))
                 .keyboardShortcut(.defaultAction)
         }
+    }
+}
+
+private struct HomebrewCLIOutputView: NSViewRepresentable {
+    let text: String
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = false
+        scrollView.hasHorizontalScroller = false
+        scrollView.automaticallyAdjustsContentInsets = false
+
+        let textView = NSTextView()
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.isRichText = false
+        textView.drawsBackground = false
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainerInset = NSSize(width: 14, height: 14)
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.textColor = NSColor.white.withAlphaComponent(0.92)
+
+        scrollView.documentView = textView
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+
+        if context.coordinator.lastText != text {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.92)
+            ]
+
+            if !context.coordinator.lastText.isEmpty, text.hasPrefix(context.coordinator.lastText) {
+                let suffix = String(text.dropFirst(context.coordinator.lastText.count))
+                textView.textStorage?.append(NSAttributedString(string: suffix, attributes: attributes))
+            } else {
+                textView.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: attributes))
+            }
+            context.coordinator.lastText = text
+
+            Self.scrollToBottom(textView, in: scrollView)
+            DispatchQueue.main.async { [weak textView, weak scrollView] in
+                guard let textView, let scrollView else { return }
+                Self.scrollToBottom(textView, in: scrollView)
+            }
+        }
+    }
+
+    private static func scrollToBottom(_ textView: NSTextView, in scrollView: NSScrollView) {
+        guard let layoutManager = textView.layoutManager,
+              let textContainer = textView.textContainer else {
+            return
+        }
+
+        let clipBounds = scrollView.contentView.bounds
+        let clipWidth = clipBounds.width
+        if clipWidth > 0, textView.frame.width != clipWidth {
+            textView.setFrameSize(NSSize(width: clipWidth, height: textView.frame.height))
+        }
+
+        layoutManager.ensureLayout(for: textContainer)
+        let usedHeight = layoutManager.usedRect(for: textContainer).height + textView.textContainerInset.height * 2
+        let targetHeight = max(usedHeight, clipBounds.height)
+        if textView.frame.height != targetHeight {
+            textView.setFrameSize(NSSize(width: textView.frame.width, height: targetHeight))
+        }
+
+        let maxY = max(0, textView.frame.height - scrollView.contentView.bounds.height)
+        if maxY > 0 {
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: maxY))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
+    }
+
+    final class Coordinator {
+        var lastText = ""
     }
 }
