@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.1](https://github.com/huakwan/maczestkit/compare/v1.3.0...v1.3.1) (2026-12-03)
+
+### Features
+
+* homebrew auto-scroll cli output and refresh layout ([86ad60c](https://github.com/huakwan/maczestkit/commit/86ad60c4e92d2eda24e6761a1eb193255d9ab415))
+
+### Bug Fixes
+
+* sidebar tighten spacing to fit update banner ([cf7fbe0](https://github.com/huakwan/maczestkit/commit/cf7fbe060f193e24007d95fdd00e8b2d79c99156))
+
 ## [1.3.0](https://github.com/huakwan/maczestkit/compare/v1.2.0...v1.3.0) (2026-12-02)
 
 ### Features
