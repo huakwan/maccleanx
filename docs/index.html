@@ -1,0 +1,1710 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>
+      MacZestKit — Native macOS Cleaner, Uninstaller &amp; Developer Utility
+    </title>
+    <meta
+      name="description"
+      content="A fast, zero-dependency native SwiftUI and AppKit utility for macOS 14+ to clean system junk, uninstall apps completely, slim universal binaries, update apps, and tidy developer toolchains."
+    />
+    <meta name="theme-color" content="#041539" />
+    <link rel="icon" type="image/png" href="assets/favicon.png" />
+    <link rel="apple-touch-icon" href="assets/app-icon.png" />
+
+    <!-- Open Graph / Social -->
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:title"
+      content="MacZestKit — Native macOS Cleaner, Uninstaller &amp; Developer Utility"
+    />
+    <meta
+      property="og:description"
+      content="Nine focused macOS maintenance tools in one native SwiftUI app. Clean system junk, uninstall apps with related files, thin universal binaries, and manage dev toolchains safely."
+    />
+    <meta property="og:image" content="assets/screenshot.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="MacZestKit — Native macOS Utility" />
+    <meta
+      name="twitter:description"
+      content="Clean system junk, uninstall apps completely, slim universal binaries, and tidy 26+ developer environments on macOS 14+."
+    />
+    <meta name="twitter:image" content="assets/screenshot.png" />
+
+    <link rel="stylesheet" href="styles.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body data-active-theme="applications">
+    <div class="ambient-backdrop" aria-hidden="true">
+      <div class="ambient-glow"></div>
+      <div class="ambient-grid"></div>
+    </div>
+
+    <!-- Sticky Glass Navbar -->
+    <header class="site-header">
+      <div class="container nav-inner">
+        <a href="#top" class="brand" aria-label="MacZestKit home">
+          <img
+            src="assets/app-icon.png"
+            alt=""
+            class="brand-icon"
+            width="32"
+            height="32"
+          />
+          <span class="brand-name">MacZestKit</span>
+          <span class="version-pill" data-version-badge>v1.3.1</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="#features">Features</a>
+          <a href="#safety">Safety</a>
+          <a href="#install">Install</a>
+          <a
+            href="https://github.com/huakwan/maczestkit"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+        </nav>
+
+        <div class="nav-actions">
+          <a
+            href="https://github.com/huakwan/maczestkit/releases/latest"
+            class="btn btn-sm btn-primary"
+            data-dmg-link
+          >
+            <span>Download</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- Hero Section -->
+      <section class="hero section">
+        <div class="container hero-container">
+          <div class="eyebrow-row">
+            <span class="pill">macOS 14+ Sonoma</span>
+            <span class="pill">Universal (Apple Silicon &amp; Intel)</span>
+            <span class="pill">Native SwiftUI</span>
+            <span class="pill">MIT Open Source</span>
+          </div>
+
+          <h1 class="hero-title">
+            Keep your Mac sharp,<br />
+            <span class="hero-title-accent">without the bloat.</span>
+          </h1>
+
+          <p class="hero-subtitle">
+            MacZestKit brings nine precision maintenance tools into a single,
+            fast macOS app built purely with SwiftUI and AppKit—zero Electron,
+            zero dependencies, and Trash-first safety at every step.
+          </p>
+
+          <div class="hero-cta-group">
+            <div class="hero-primary-action">
+              <a
+                href="https://github.com/huakwan/maczestkit/releases/latest"
+                class="btn btn-lg btn-primary"
+                data-dmg-link
+              >
+                <svg
+                  class="icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>Download DMG</span>
+              </a>
+              <span class="cta-meta" data-dmg-meta>v1.3.1 · Universal DMG</span>
+            </div>
+
+            <a
+              href="#install"
+              class="btn btn-lg btn-glass"
+              data-select-install="homebrew"
+            >
+              <svg
+                class="icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="4 17 10 11 4 5" />
+                <line x1="12" y1="19" x2="20" y2="19" />
+              </svg>
+              <span>Install via Homebrew</span>
+            </a>
+          </div>
+
+          <div
+            class="quick-copy-bar"
+            aria-label="Quick Homebrew install command"
+          >
+            <span class="quick-copy-prompt" aria-hidden="true">$</span>
+            <code class="quick-copy-code"
+              >brew tap huakwan/maczestkit https://github.com/huakwan/maczestkit
+              &amp;&amp; brew install --cask huakwan/maczestkit/maczestkit</code
+            >
+            <button
+              type="button"
+              class="copy-btn"
+              data-copy="brew tap huakwan/maczestkit https://github.com/huakwan/maczestkit&#10;brew install --cask huakwan/maczestkit/maczestkit"
+              aria-label="Copy Homebrew install commands"
+            >
+              <svg
+                class="icon-xs"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path
+                  d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                />
+              </svg>
+              <span class="copy-label">Copy</span>
+            </button>
+          </div>
+
+          <div class="hero-showcase">
+            <img
+              src="assets/screenshot.png"
+              alt="MacZestKit native macOS dark-mode split workspace showing installed applications and related files"
+              class="hero-screenshot"
+              loading="eager"
+            />
+          </div>
+        </div>
+      </section>
+
+      <!-- Interactive 9-Module Feature Showcase -->
+      <section id="features" class="section reveal">
+        <div class="container">
+          <div class="section-header">
+            <span class="section-kicker">9 Built-in Modules</span>
+            <h2 class="section-title">One workspace. Nine dedicated tools.</h2>
+            <p class="section-subtitle">
+              Each section in MacZestKit adapts with its own color palette and
+              purpose-built workflow. Click any tool in the sidebar to preview
+              its theme and capabilities.
+            </p>
+          </div>
+
+          <div
+            class="showcase-shell"
+            id="feature-showcase"
+            data-theme="system-junk"
+          >
+            <!-- Miniature Sidebar -->
+            <aside class="showcase-sidebar" aria-label="MacZestKit modules">
+              <div class="showcase-sidebar-brand">
+                <img src="assets/app-icon.png" alt="" width="22" height="22" />
+                <span>Mac Zest Kit</span>
+              </div>
+
+              <div
+                class="module-tablist"
+                role="tablist"
+                aria-label="MacZestKit tools"
+                aria-orientation="vertical"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-system-junk"
+                  aria-controls="panel-system-junk"
+                  aria-selected="true"
+                  class="module-tab is-active"
+                  data-module="system-junk"
+                >
+                  <span
+                    class="module-badge badge-system-junk"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"
+                      />
+                      <path
+                        d="M5 18l.8 1.8L7.6 20l-1.8.8L5 22.6l-.8-1.8L2.4 20l1.8-.8L5 18z"
+                      />
+                    </svg>
+                  </span>
+                  <span class="module-tab-label">System Junk</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-large-old-files"
+                  aria-controls="panel-large-old-files"
+                  aria-selected="false"
+                  tabindex="-1"
+                  class="module-tab"
+                  data-module="large-old-files"
+                >
+                  <span
+                    class="module-badge badge-large-old-files"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
+                      />
+                      <polyline points="14 2 14 8 20 8" />
+                      <circle cx="11.5" cy="14.5" r="2.5" />
+                      <path d="M13.5 16.5L16 19" />
+                    </svg>
+                  </span>
+                  <span class="module-tab-label">Large &amp; Old Files</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-orphaned-files"
+                  aria-controls="panel-orphaned-files"
+                  aria-selected="false"
+                  tabindex="-1"
+                  class="module-tab"
+                  data-module="orphaned-files"
+                >
+                  <span
+                    class="module-badge badge-orphaned-files"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+                      />
+                      <line x1="9" y1="14" x2="15" y2="14" />
+                    </svg>
+                  </span>
+                  <span class="module-tab-label">Orphaned Files</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-applications"
+                  aria-controls="panel-applications"
+                  aria-selected="false"
+                  tabindex="-1"
+                  class="module-tab"
+                  data-module="applications"
+                >
+                  <span
+                    class="module-badge badge-applications"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"
+                      />
+                      <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                      <line x1="12" y1="22.08" x2="12" y2="12" />
+                    </svg>
+                  </span>
+                  <span class="module-tab-label">Applications</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-app-slimmer"
+                  aria-controls="panel-app-slimmer"
+                  aria-selected="false"
+                  tabindex="-1"
+                  class="module-tab"
+                  data-module="app-slimmer"
+                >
+                  <span
+                    class="module-badge badge-app-slimmer"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <circle cx="6" cy="6" r="3" />
+                      <circle cx="6" cy="18" r="3" />
+                      <line x1="20" y1="4" x2="8.12" y2="15.88" />
+                      <line x1="14.47" y1="14.48" x2="20" y2="20" />
+                      <line x1="8.12" y1="8.12" x2="12" y2="12" />
+                    </svg>
+                  </span>
+                  <span class="module-tab-label">App Slimmer</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-app-updates"
+                  aria-controls="panel-app-updates"
+                  aria-selected="false"
+                  tabindex="-1"
+                  class="module-tab"
+                  data-module="app-updates"
+                >
+                  <span
+                    class="module-badge badge-app-updates"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <circle cx="12" cy="12" r="9" />
+                      <polyline points="8 12 12 8 16 12" />
+                      <line x1="12" y1="16" x2="12" y2="8" />
+                    </svg>
+                  </span>
+                  <span class="module-tab-label">App Updates</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-dev-environments"
+                  aria-controls="panel-dev-environments"
+                  aria-selected="false"
+                  tabindex="-1"
+                  class="module-tab"
+                  data-module="dev-environments"
+                >
+                  <span
+                    class="module-badge badge-dev-environments"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <polyline points="16 18 22 12 16 6" />
+                      <polyline points="8 6 2 12 8 18" />
+                    </svg>
+                  </span>
+                  <span class="module-tab-label">Dev Environments</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-launch-services"
+                  aria-controls="panel-launch-services"
+                  aria-selected="false"
+                  tabindex="-1"
+                  class="module-tab"
+                  data-module="launch-services"
+                >
+                  <span
+                    class="module-badge badge-launch-services"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <polygon
+                        points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
+                      />
+                    </svg>
+                  </span>
+                  <span class="module-tab-label">Launch Services</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-homebrew"
+                  aria-controls="panel-homebrew"
+                  aria-selected="false"
+                  tabindex="-1"
+                  class="module-tab"
+                  data-module="homebrew"
+                >
+                  <span class="module-badge badge-homebrew" aria-hidden="true">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M17 8h1a4 4 0 0 1 0 8h-1" />
+                      <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" />
+                      <line x1="6" y1="2" x2="6" y2="4" />
+                      <line x1="10" y1="2" x2="10" y2="4" />
+                      <line x1="14" y1="2" x2="14" y2="4" />
+                    </svg>
+                  </span>
+                  <span class="module-tab-label">Homebrew</span>
+                </button>
+              </div>
+            </aside>
+
+            <!-- Detail Panels -->
+            <div class="showcase-stage">
+              <div class="showcase-stage-glow" aria-hidden="true"></div>
+
+              <!-- 1. System Junk -->
+              <article
+                role="tabpanel"
+                id="panel-system-junk"
+                aria-labelledby="tab-system-junk"
+                class="module-panel is-active"
+              >
+                <div class="module-panel-top">
+                  <div class="module-header">
+                    <span
+                      class="module-hero-badge badge-system-junk"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"
+                        />
+                      </svg>
+                    </span>
+                    <div>
+                      <span class="module-theme-tag"
+                        >Emerald &amp; Teal Workspace</span
+                      >
+                      <h3>System Junk</h3>
+                    </div>
+                  </div>
+                  <p class="module-lead">
+                    Reclaim gigabytes of caches, logs, Xcode DerivedData, and
+                    developer artifacts across 8 allowlisted categories—while
+                    leaving active apps and credentials untouched.
+                  </p>
+
+                  <ul class="module-bullets">
+                    <li>
+                      <strong>8 Targeted Categories</strong>: User Caches, User
+                      Logs, Orphaned Files, Developer Caches (<code>npm</code>,
+                      <code>gradle</code>), ML Model Caches
+                      (<code>huggingface</code>, <code>torch</code>), Xcode
+                      Junk, Mail Attachments, and Trash.
+                    </li>
+                    <li>
+                      <strong>Running-App Awareness</strong>: Caches belonging
+                      to open applications are marked <em>In use</em> and
+                      deselected by default.
+                    </li>
+                    <li>
+                      <strong>Strict Allowlist Safety</strong>: Protects sign-in
+                      tokens, iCloud caches, browser profiles, and system data,
+                      confirming every item before cleaning.
+                    </li>
+                  </ul>
+
+                  <div class="module-chips">
+                    <span>8 Categories</span>
+                    <span>In-Use Guard</span>
+                    <span>Xcode &amp; ML Caches</span>
+                  </div>
+                </div>
+
+                <div class="module-cta-motif" aria-hidden="true">
+                  <div class="circular-cta-ring">
+                    <div class="circular-cta-core">Scan</div>
+                  </div>
+                  <span class="motif-caption">Allowlisted cleanup</span>
+                </div>
+              </article>
+
+              <!-- 2. Large & Old Files -->
+              <article
+                role="tabpanel"
+                id="panel-large-old-files"
+                aria-labelledby="tab-large-old-files"
+                class="module-panel"
+                hidden
+              >
+                <div class="module-panel-top">
+                  <div class="module-header">
+                    <span
+                      class="module-hero-badge badge-large-old-files"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
+                        />
+                        <polyline points="14 2 14 8 20 8" />
+                        <circle cx="11.5" cy="14.5" r="2.5" />
+                        <path d="M13.5 16.5L16 19" />
+                      </svg>
+                    </span>
+                    <div>
+                      <span class="module-theme-tag"
+                        >Warm Terracotta Workspace</span
+                      >
+                      <h3>Large &amp; Old Files</h3>
+                    </div>
+                  </div>
+                  <p class="module-lead">
+                    Spot forgotten disk images, multi-gigabyte video exports,
+                    archives, and model weights buried in your home directory
+                    with threshold and file-type filters.
+                  </p>
+
+                  <ul class="module-bullets">
+                    <li>
+                      <strong>Adjustable Size Thresholds</strong>: Switch
+                      between <code>50 MB+</code>, <code>100 MB+</code>,
+                      <code>500 MB+</code>, and <code>1 GB+</code> filters on
+                      the fly.
+                    </li>
+                    <li>
+                      <strong>Smart File Classification</strong>: Groups
+                      findings into Videos, Archives, Installers &amp; Disk
+                      Images, Models &amp; Data, Audio, Images, and Documents.
+                    </li>
+                    <li>
+                      <strong>Trash-First Review</strong>: Inspect paths in
+                      Finder and move selected files to Trash rather than
+                      permanently erasing them.
+                    </li>
+                  </ul>
+
+                  <div class="module-chips">
+                    <span>50 MB – 1 GB+</span>
+                    <span>8 File Categories</span>
+                    <span>Finder Reveal</span>
+                  </div>
+                </div>
+
+                <div class="module-cta-motif" aria-hidden="true">
+                  <div class="circular-cta-ring">
+                    <div class="circular-cta-core">Scan</div>
+                  </div>
+                  <span class="motif-caption">Moves selected to Trash</span>
+                </div>
+              </article>
+
+              <!-- 3. Orphaned Files -->
+              <article
+                role="tabpanel"
+                id="panel-orphaned-files"
+                aria-labelledby="tab-orphaned-files"
+                class="module-panel"
+                hidden
+              >
+                <div class="module-panel-top">
+                  <div class="module-header">
+                    <span
+                      class="module-hero-badge badge-orphaned-files"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+                        />
+                        <line x1="9" y1="14" x2="15" y2="14" />
+                      </svg>
+                    </span>
+                    <div>
+                      <span class="module-theme-tag"
+                        >Deep Indigo Workspace</span
+                      >
+                      <h3>Orphaned Files</h3>
+                    </div>
+                  </div>
+                  <p class="module-lead">
+                    Hunt down leftover Application Support folders, preferences,
+                    caches, and sandbox containers left behind by apps you
+                    dragged to the Trash months ago.
+                  </p>
+
+                  <ul class="module-bullets">
+                    <li>
+                      <strong>Reverse-Path Matching</strong>: Uses
+                      Pearcleaner-inspired bundle identifier and app-name
+                      heuristics to identify unowned leftovers.
+                    </li>
+                    <li>
+                      <strong>Unchecked by Default</strong>: Review every
+                      discovered folder, verify its path in Finder, and choose
+                      exactly what goes to Trash.
+                    </li>
+                    <li>
+                      <strong>TOCTOU Protection</strong>: Re-verifies file
+                      identity and unredirected paths right before moving
+                      anything to Trash.
+                    </li>
+                  </ul>
+
+                  <div class="module-chips">
+                    <span>Reverse-Path Match</span>
+                    <span>Safe Review</span>
+                    <span>Moves to Trash</span>
+                  </div>
+                </div>
+
+                <div class="module-cta-motif" aria-hidden="true">
+                  <div class="circular-cta-ring">
+                    <div class="circular-cta-core">Trash</div>
+                  </div>
+                  <span class="motif-caption">Leftover cleanup</span>
+                </div>
+              </article>
+
+              <!-- 4. Applications -->
+              <article
+                role="tabpanel"
+                id="panel-applications"
+                aria-labelledby="tab-applications"
+                class="module-panel"
+                hidden
+              >
+                <div class="module-panel-top">
+                  <div class="module-header">
+                    <span
+                      class="module-hero-badge badge-applications"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"
+                        />
+                        <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                        <line x1="12" y1="22.08" x2="12" y2="12" />
+                      </svg>
+                    </span>
+                    <div>
+                      <span class="module-theme-tag">Ocean Blue Workspace</span>
+                      <h3>Applications Uninstaller</h3>
+                    </div>
+                  </div>
+                  <p class="module-lead">
+                    Completely uninstall third-party macOS apps alongside their
+                    hidden Library support files, containers, preferences, and
+                    even individual Chrome profiles.
+                  </p>
+
+                  <ul class="module-bullets">
+                    <li>
+                      <strong>Deep Related-File Discovery</strong>: Finds
+                      Application Support, Caches, Logs, Preferences, Saved
+                      State, Containers, WebKit, and per-user macOS caches.
+                    </li>
+                    <li>
+                      <strong>Clean Without Uninstalling</strong>: Check
+                      individual related files or Chrome browser profiles to
+                      reclaim space while keeping the app installed.
+                    </li>
+                    <li>
+                      <strong>Graceful App Quitting</strong>: Automatically asks
+                      running apps and Quick Look extensions to quit before
+                      moving items to Trash.
+                    </li>
+                  </ul>
+
+                  <div class="module-chips">
+                    <span>Full App Removal</span>
+                    <span>Chrome Profiles</span>
+                    <span>PWA Filtering</span>
+                  </div>
+                </div>
+
+                <div class="module-cta-motif" aria-hidden="true">
+                  <div class="circular-cta-ring">
+                    <div class="circular-cta-core">Uninstall</div>
+                  </div>
+                  <span class="motif-caption">App + related files</span>
+                </div>
+              </article>
+
+              <!-- 5. App Slimmer -->
+              <article
+                role="tabpanel"
+                id="panel-app-slimmer"
+                aria-labelledby="tab-app-slimmer"
+                class="module-panel"
+                hidden
+              >
+                <div class="module-panel-top">
+                  <div class="module-header">
+                    <span
+                      class="module-hero-badge badge-app-slimmer"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="6" cy="6" r="3" />
+                        <circle cx="6" cy="18" r="3" />
+                        <line x1="20" y1="4" x2="8.12" y2="15.88" />
+                        <line x1="14.47" y1="14.48" x2="20" y2="20" />
+                        <line x1="8.12" y1="8.12" x2="12" y2="12" />
+                      </svg>
+                    </span>
+                    <div>
+                      <span class="module-theme-tag"
+                        >Coral &amp; Rose Workspace</span
+                      >
+                      <h3>App Slimmer</h3>
+                    </div>
+                  </div>
+                  <p class="module-lead">
+                    Strip unused Intel or Apple Silicon slices from Universal
+                    Mach-O binaries in pure Swift—with automatic code-signature
+                    verification and full rollback.
+                  </p>
+
+                  <ul class="module-bullets">
+                    <li>
+                      <strong>Pure-Swift FAT32 / FAT64 Parser</strong>: Streams
+                      target slices atomically while preserving POSIX
+                      permissions and extended attributes (<code>xattr</code>).
+                    </li>
+                    <li>
+                      <strong>Risky Apps Auto-Hidden</strong>: Excludes Apple
+                      apps, Mac App Store receipts, System/Kernel Extensions,
+                      Rosetta-pinned apps, and read-only binaries.
+                    </li>
+                    <li>
+                      <strong>Verify &amp; Rollback</strong>: Runs
+                      <code>codesign --verify --deep --strict</code> after
+                      thinning and restores every original byte automatically if
+                      verification fails.
+                    </li>
+                  </ul>
+
+                  <div class="module-chips">
+                    <span>FAT32 / FAT64</span>
+                    <span>Codesign Verify</span>
+                    <span>Auto Rollback</span>
+                  </div>
+                </div>
+
+                <div class="module-cta-motif" aria-hidden="true">
+                  <div class="circular-cta-ring">
+                    <div class="circular-cta-core">Slim</div>
+                  </div>
+                  <span class="motif-caption">Atomic slice thinning</span>
+                </div>
+              </article>
+
+              <!-- 6. App Updates -->
+              <article
+                role="tabpanel"
+                id="panel-app-updates"
+                aria-labelledby="tab-app-updates"
+                class="module-panel"
+                hidden
+              >
+                <div class="module-panel-top">
+                  <div class="module-header">
+                    <span
+                      class="module-hero-badge badge-app-updates"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <polyline points="8 12 12 8 16 12" />
+                        <line x1="12" y1="16" x2="12" y2="8" />
+                      </svg>
+                    </span>
+                    <div>
+                      <span class="module-theme-tag">Deep Rose Workspace</span>
+                      <h3>App Updates</h3>
+                    </div>
+                  </div>
+                  <p class="module-lead">
+                    Check your installed applications in one place against the
+                    Mac App Store, Sparkle appcast feeds, and the Homebrew Cask
+                    catalog.
+                  </p>
+
+                  <ul class="module-bullets">
+                    <li>
+                      <strong>Three Update Sources</strong>: Queries Mac App
+                      Store receipts, Sparkle <code>SUFeedURL</code> XML feeds,
+                      and Homebrew <code>cask.json</code> with false-positive
+                      guards.
+                    </li>
+                    <li>
+                      <strong>1-Click Brew Upgrades</strong>: Update managed
+                      casks directly or adopt eligible standalone apps into
+                      Homebrew with <em>Adopt &amp; Update</em>.
+                    </li>
+                    <li>
+                      <strong>Clear Status Grouping</strong>: Organizes apps
+                      into <em>Updates Available</em>, <em>Up to Date</em>, and
+                      <em>Unable to Check</em> with instant filtering.
+                    </li>
+                  </ul>
+
+                  <div class="module-chips">
+                    <span>App Store</span>
+                    <span>Sparkle Feeds</span>
+                    <span>Homebrew Cask</span>
+                  </div>
+                </div>
+
+                <div class="module-cta-motif" aria-hidden="true">
+                  <div class="circular-cta-ring">
+                    <div class="circular-cta-core">Check</div>
+                  </div>
+                  <span class="motif-caption">Unified app updater</span>
+                </div>
+              </article>
+
+              <!-- 7. Dev Environments -->
+              <article
+                role="tabpanel"
+                id="panel-dev-environments"
+                aria-labelledby="tab-dev-environments"
+                class="module-panel"
+                hidden
+              >
+                <div class="module-panel-top">
+                  <div class="module-header">
+                    <span
+                      class="module-hero-badge badge-dev-environments"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <polyline points="16 18 22 12 16 6" />
+                        <polyline points="8 6 2 12 8 18" />
+                      </svg>
+                    </span>
+                    <div>
+                      <span class="module-theme-tag"
+                        >Cyan &amp; Sky Workspace</span
+                      >
+                      <h3>Dev Environments</h3>
+                    </div>
+                  </div>
+                  <p class="module-lead">
+                    Built for developers: reclaim massive SDK, package manager,
+                    and IDE caches across 26 toolchains without breaking your
+                    active projects.
+                  </p>
+
+                  <ul class="module-bullets">
+                    <li>
+                      <strong>26 Developer Toolchains</strong>: Covers Xcode,
+                      Android Studio, Cargo, CocoaPods, Conda, Cursor, Deno, Go,
+                      Gradle, Maven, Nix, npm/pnpm/bun, Pip, Poetry, Flutter,
+                      Pyenv, SwiftPM, Uv, VS Code, Yarn, Zed, and more.
+                    </li>
+                    <li>
+                      <strong>Workspace Storage Cleaner</strong>: Finds stale VS
+                      Code &amp; Cursor <code>workspaceStorage</code> folders
+                      whose local project folder no longer exists (ignoring
+                      remote SSH/container URIs).
+                    </li>
+                    <li>
+                      <strong>Pip Packages Inspector</strong>: Switch Python
+                      interpreters, measure package sizes, and uninstall
+                      packages cleanly after confirmation.
+                    </li>
+                  </ul>
+
+                  <div class="module-chips">
+                    <span>26 Toolchains</span>
+                    <span>VS Code &amp; Cursor</span>
+                    <span>Pip Inspector</span>
+                  </div>
+                </div>
+
+                <div class="module-cta-motif" aria-hidden="true">
+                  <div class="circular-cta-ring">
+                    <div class="circular-cta-core">Trash</div>
+                  </div>
+                  <span class="motif-caption">Move or Empty Contents</span>
+                </div>
+              </article>
+
+              <!-- 8. Launch Services -->
+              <article
+                role="tabpanel"
+                id="panel-launch-services"
+                aria-labelledby="tab-launch-services"
+                class="module-panel"
+                hidden
+              >
+                <div class="module-panel-top">
+                  <div class="module-header">
+                    <span
+                      class="module-hero-badge badge-launch-services"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <polygon
+                          points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
+                        />
+                      </svg>
+                    </span>
+                    <div>
+                      <span class="module-theme-tag">Leaf Green Workspace</span>
+                      <h3>Launch Services</h3>
+                    </div>
+                  </div>
+                  <p class="module-lead">
+                    Inspect background LaunchAgents, LaunchDaemons, and orphaned
+                    startup plists—with direct <code>launchctl</code> lifecycle
+                    controls and zero shell injection.
+                  </p>
+
+                  <ul class="module-bullets">
+                    <li>
+                      <strong>Live Runtime Inspection</strong>: Parses
+                      <code>launchctl</code> state to show running agents, PIDs,
+                      and orphaned startup services.
+                    </li>
+                    <li>
+                      <strong>Safe Lifecycle Control</strong>: Run
+                      <code>bootstrap</code>, <code>bootout</code>, and
+                      <code>kickstart -k</code> directly on user LaunchAgents
+                      without <code>sudo</code>.
+                    </li>
+                    <li>
+                      <strong>Protected Trash Removal</strong>: Boots out user
+                      agents first and verifies file identity before moving
+                      plist files to Trash.
+                    </li>
+                  </ul>
+
+                  <div class="module-chips">
+                    <span>launchctl Direct</span>
+                    <span>Orphan Detection</span>
+                    <span>No Sudo</span>
+                  </div>
+                </div>
+
+                <div class="module-cta-motif" aria-hidden="true">
+                  <div class="circular-cta-ring">
+                    <div class="circular-cta-core">Inspect</div>
+                  </div>
+                  <span class="motif-caption">Background agent control</span>
+                </div>
+              </article>
+
+              <!-- 9. Homebrew -->
+              <article
+                role="tabpanel"
+                id="panel-homebrew"
+                aria-labelledby="tab-homebrew"
+                class="module-panel"
+                hidden
+              >
+                <div class="module-panel-top">
+                  <div class="module-header">
+                    <span
+                      class="module-hero-badge badge-homebrew"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M17 8h1a4 4 0 0 1 0 8h-1" />
+                        <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" />
+                        <line x1="6" y1="2" x2="6" y2="4" />
+                        <line x1="10" y1="2" x2="10" y2="4" />
+                        <line x1="14" y1="2" x2="14" y2="4" />
+                      </svg>
+                    </span>
+                    <div>
+                      <span class="module-theme-tag">Warm Amber Workspace</span>
+                      <h3>Homebrew</h3>
+                    </div>
+                  </div>
+                  <p class="module-lead">
+                    Manage installed formulae and casks, discover popular
+                    packages, and run Homebrew maintenance with live streaming
+                    CLI output inside the app.
+                  </p>
+
+                  <ul class="module-bullets">
+                    <li>
+                      <strong>Formulae &amp; Casks Overview</strong>: View
+                      installed packages, outdated versions, and catalog
+                      metadata in a clean native interface.
+                    </li>
+                    <li>
+                      <strong>Live CLI Runner</strong>: Execute install,
+                      upgrade, uninstall, and cleanup commands with
+                      auto-scrolling real-time output.
+                    </li>
+                    <li>
+                      <strong>Prune &amp; Cleanup Controls</strong>: Toggle
+                      <em>Prune All</em> and keep your Homebrew prefix lean
+                      without switching terminal windows.
+                    </li>
+                  </ul>
+
+                  <div class="module-chips">
+                    <span>Formulae &amp; Casks</span>
+                    <span>Live CLI Output</span>
+                    <span>Catalog Search</span>
+                  </div>
+                </div>
+
+                <div class="module-cta-motif" aria-hidden="true">
+                  <div class="circular-cta-ring">
+                    <div class="circular-cta-core">Brew</div>
+                  </div>
+                  <span class="motif-caption">Native Homebrew UI</span>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Safety & Native Engineering Bento Grid -->
+      <section id="safety" class="section reveal">
+        <div class="container">
+          <div class="section-header">
+            <span class="section-kicker">Safety &amp; Architecture</span>
+            <h2 class="section-title">
+              Built to protect your Mac, not surprise it.
+            </h2>
+            <p class="section-subtitle">
+              Cleaning utilities touch sensitive files. MacZestKit enforces
+              strict boundaries, atomic operations, and native verification
+              before any file is moved or modified.
+            </p>
+          </div>
+
+          <div class="bento-grid">
+            <article class="bento-card">
+              <div class="bento-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="3 6 5 6 21 6" />
+                  <path
+                    d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
+                  />
+                </svg>
+              </div>
+              <h3>Trash-First Safety</h3>
+              <p>
+                Applications, Orphaned Files, Large Files, Dev Environments, and
+                Launch Services always move items to macOS Trash after
+                confirmation—never silent permanent deletion.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="bento-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+              </div>
+              <h3>TOCTOU &amp; Symlink Guard</h3>
+              <p>
+                Right before removal, MacZestKit re-verifies
+                <code>FileIdentity</code> (device, inode, and creation date) and
+                ensures paths are not redirected via symlinks.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="bento-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <line x1="12" y1="8" x2="12" y2="12" />
+                  <line x1="12" y1="16" x2="12.01" y2="16" />
+                </svg>
+              </div>
+              <h3>Signature Verify &amp; Rollback</h3>
+              <p>
+                App Slimmer validates
+                <code>codesign --verify --deep --strict</code> immediately after
+                thinning Universal binaries—and restores every original byte if
+                verification fails.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="bento-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polygon
+                    points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
+                  />
+                </svg>
+              </div>
+              <h3>Zero Dependencies</h3>
+              <p>
+                Written in pure SwiftUI and AppKit and compiled directly with
+                <code>swiftc</code>. No Electron runtime, no third-party
+                frameworks, tiny footprint, and instant launch.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="bento-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"
+                  />
+                  <path d="M3 3v5h5" />
+                  <path
+                    d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"
+                  />
+                  <path d="M16 16h5v5" />
+                </svg>
+              </div>
+              <h3>Verified In-App Updates</h3>
+              <p>
+                Checks GitHub Releases for new versions, verifies the SHA-256
+                checksum and bundle code signature of the signed archive,
+                replaces the bundle, and relaunches cleanly.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="bento-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </div>
+              <h3>Protected User Data</h3>
+              <p>
+                Workspaces, user documents, iCloud/sign-in credentials, shared
+                app-group containers, and protected dev tools like Elixir's
+                <code>~/.hex</code> remain strictly out of scope.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Download & Installation Guide -->
+      <section id="install" class="section reveal">
+        <div class="container">
+          <div class="section-header">
+            <span class="section-kicker">Get Started</span>
+            <h2 class="section-title">Download &amp; Install MacZestKit</h2>
+            <p class="section-subtitle">
+              Requires <strong>macOS 14.0 Sonoma or later</strong> (Apple
+              Silicon &amp; Intel Universal). Install via Homebrew Cask in
+              seconds or grab the signed Universal DMG.
+            </p>
+          </div>
+
+          <div class="install-card">
+            <div
+              class="install-tabs"
+              role="tablist"
+              aria-label="Installation methods"
+            >
+              <button
+                type="button"
+                role="tab"
+                id="install-tab-homebrew"
+                aria-controls="install-panel-homebrew"
+                aria-selected="true"
+                class="install-tab is-active"
+                data-install-tab="homebrew"
+              >
+                <span>Homebrew Cask</span>
+                <span class="badge-recommended">Recommended</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="install-tab-dmg"
+                aria-controls="install-panel-dmg"
+                aria-selected="false"
+                tabindex="-1"
+                class="install-tab"
+                data-install-tab="dmg"
+              >
+                <span>DMG Installer</span>
+              </button>
+            </div>
+
+            <!-- Homebrew Panel -->
+            <div
+              role="tabpanel"
+              id="install-panel-homebrew"
+              aria-labelledby="install-tab-homebrew"
+              class="install-panel is-active"
+            >
+              <p class="install-desc">
+                Tap the official repository and install the cask. Homebrew also
+                clears the quarantine attribute automatically during postflight.
+              </p>
+
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span>Install with Homebrew</span>
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    data-copy="brew tap huakwan/maczestkit https://github.com/huakwan/maczestkit&#10;brew install --cask huakwan/maczestkit/maczestkit"
+                  >
+                    <svg
+                      class="icon-xs"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                      <path
+                        d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                      />
+                    </svg>
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <pre><code>brew tap huakwan/maczestkit https://github.com/huakwan/maczestkit
+brew install --cask huakwan/maczestkit/maczestkit</code></pre>
+              </div>
+
+              <div class="code-block code-block-compact">
+                <div class="code-block-header">
+                  <span>Upgrade later</span>
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    data-copy="brew upgrade --cask maczestkit"
+                  >
+                    <svg
+                      class="icon-xs"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                      <path
+                        d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                      />
+                    </svg>
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <pre><code>brew upgrade --cask maczestkit</code></pre>
+              </div>
+            </div>
+
+            <!-- DMG Panel -->
+            <div
+              role="tabpanel"
+              id="install-panel-dmg"
+              aria-labelledby="install-tab-dmg"
+              class="install-panel"
+              hidden
+            >
+              <div class="dmg-hero-row">
+                <div>
+                  <h3 class="dmg-title">
+                    Universal Disk Image (<span data-version-badge>v1.3.1</span
+                    >)
+                  </h3>
+                  <p class="dmg-sub">
+                    Supports both Apple Silicon (arm64) and Intel (x86_64) Macs
+                    running macOS 14.0+.
+                  </p>
+                </div>
+                <div class="dmg-actions">
+                  <a
+                    href="https://github.com/huakwan/maczestkit/releases/latest"
+                    class="btn btn-lg btn-primary"
+                    data-dmg-link
+                  >
+                    <svg
+                      class="icon"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    <span data-dmg-filename>Download MacZestKit DMG</span>
+                  </a>
+                  <a
+                    href="https://github.com/huakwan/maczestkit/releases"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-md btn-glass"
+                  >
+                    All Releases &amp; SHA-256 Checksums
+                  </a>
+                </div>
+              </div>
+
+              <ol class="install-steps">
+                <li>
+                  <span class="step-num">1</span>
+                  <div>
+                    <strong>Download the disk image</strong>
+                    <p>
+                      Grab
+                      <code data-dmg-filename>MacZestKit-1.3.1.dmg</code> from
+                      the button above or GitHub Releases.
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <span class="step-num">2</span>
+                  <div>
+                    <strong>Move to Applications</strong>
+                    <p>
+                      Open the <code>.dmg</code> and drag
+                      <code>MacZestKit.app</code> into your
+                      <code>Applications</code> folder.
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <span class="step-num">3</span>
+                  <div>
+                    <strong>Launch &amp; grant permissions</strong>
+                    <p>
+                      Open MacZestKit from Applications. See the first-launch
+                      guide below if Gatekeeper asks for confirmation.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+          </div>
+
+          <!-- First-Launch Setup Cards -->
+          <div class="setup-grid">
+            <article class="setup-card">
+              <div class="setup-card-header">
+                <span class="setup-badge" aria-hidden="true">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  </svg>
+                </span>
+                <h3>macOS Gatekeeper (First Launch)</h3>
+              </div>
+              <p>
+                If macOS warns that the developer cannot be verified on first
+                launch, open
+                <strong
+                  >System Settings → Privacy &amp; Security → Open
+                  Anyway</strong
+                >, or clear the quarantine attribute in Terminal:
+              </p>
+              <div class="code-block code-block-compact">
+                <div class="code-block-header">
+                  <span>Terminal workaround</span>
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    data-copy="xattr -cr /Applications/MacZestKit.app"
+                  >
+                    <svg
+                      class="icon-xs"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                      <path
+                        d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                      />
+                    </svg>
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <pre><code>xattr -cr /Applications/MacZestKit.app</code></pre>
+              </div>
+            </article>
+
+            <article class="setup-card">
+              <div class="setup-card-header">
+                <span class="setup-badge" aria-hidden="true">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <ellipse cx="12" cy="5" rx="9" ry="3" />
+                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+                    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                  </svg>
+                </span>
+                <h3>Full Disk Access</h3>
+              </div>
+              <p>
+                On first launch, MacZestKit offers to open
+                <strong
+                  >System Settings → Privacy &amp; Security → Full Disk
+                  Access</strong
+                >
+                so it can accurately inspect protected application containers,
+                Mail attachments, and Trash sizes.
+              </p>
+              <p class="setup-note">
+                You can skip the prompt and enable it anytime via
+                <strong>MacZestKit → Full Disk Access…</strong> in the menu bar.
+                Reopen the app after toggling permission.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="assets/app-icon.png" alt="" width="28" height="28" />
+          <div>
+            <strong>MacZestKit</strong>
+            <p>
+              Native macOS utility crafted by
+              <a
+                href="https://github.com/huakwan"
+                target="_blank"
+                rel="noopener noreferrer"
+                >hu@KwaN</a
+              >.
+            </p>
+          </div>
+        </div>
+
+        <div class="footer-links">
+          <a
+            href="https://github.com/huakwan/maczestkit"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Repository</a
+          >
+          <a
+            href="https://github.com/huakwan/maczestkit/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Releases</a
+          >
+          <a
+            href="https://github.com/huakwan/maczestkit/blob/main/CHANGELOG.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Changelog</a
+          >
+          <a
+            href="https://github.com/huakwan/maczestkit/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener noreferrer"
+            >MIT License</a
+          >
+        </div>
+
+        <p class="footer-credits">
+          Inspired by
+          <a
+            href="https://github.com/nihal4/macsweep"
+            target="_blank"
+            rel="noopener noreferrer"
+            >MacSweep</a
+          >
+          and
+          <a
+            href="https://github.com/alienator88/Pearcleaner"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Pearcleaner</a
+          >.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
